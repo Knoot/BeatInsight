@@ -193,15 +193,20 @@ public static class MenuAnalysis
                     Path.Combine(userData,"SongPlayData.json"),Path.Combine(userData,DeathHistoryStore.FileName),features:selection.Features,
                     jumpSettings:selection.JumpSettings,preserveExtendedWallLayers:selection.PreserveExtendedWallLayers,documents:documents,timingPolicy:selection.TimingPolicy);
             }
-            if(!(result.beatmapLevelData is FileSystemBeatmapLevelData files))
+            if(!(result.beatmapLevelData is FileSystemBeatmapLevelData))
                 throw new NotSupportedException("This beatmap data provider is not supported by the menu analyzer");
-            var entries=(Dictionary<(BeatmapCharacteristicSO,BeatmapDifficulty),FileDifficultyBeatmap>)
-                AccessTools.Field(typeof(FileSystemBeatmapLevelData),"_difficultyBeatmaps").GetValue(files);
-            if(!entries.TryGetValue((selection.Key.beatmapCharacteristic,selection.Key.difficulty),out var entry))
-                throw new FileNotFoundException("Selected difficulty is missing from the loaded level");
-            string file=(string)AccessTools.Field(typeof(FileDifficultyBeatmap),"_beatmapPath").GetValue(entry);
-            return new SelectedMapRequest(selection.LevelId,selection.Characteristic,selection.Difficulty,selection.DifficultyRank,file,
-                Path.Combine(userData,"SongPlayData.json"),Path.Combine(userData,DeathHistoryStore.FileName),features:selection.Features,jumpSettings:selection.JumpSettings,preserveExtendedWallLayers:selection.PreserveExtendedWallLayers,timingPolicy:selection.TimingPolicy);
+            var selectedKey=selection.Key;
+            string info=CachedCustomInfo.Read(selection.Model,selection.LevelId);
+            string beatmap=result.beatmapLevelData.GetBeatmapString(in selectedKey)??throw new FileNotFoundException("Selected custom beatmap data is unavailable");
+            string? customAudio=result.beatmapLevelData.GetAudioDataString();
+            bool customDuration=(selection.Features&(AnalysisFeatures.Density|AnalysisFeatures.ImportedDeaths|AnalysisFeatures.OwnDeaths|AnalysisFeatures.Reference))!=0;
+            float? length=customDuration?(selection.Model.GetBeatmapLevel(selection.LevelId)??throw new FileNotFoundException("Selected custom level metadata is unavailable")).songDuration:null;
+            var customDocuments=MapDocuments.Custom(info,beatmap,customAudio,length);
+            RuntimeDiagnostics.Record("menu.documents",new{source="custom-cache",selection.LevelId,selection.Characteristic,selection.Difficulty,
+                characters=beatmap.Length,infoCharacters=info.Length,audioCharacters=customAudio?.Length,duration=length});
+            return new SelectedMapRequest(selection.LevelId,selection.Characteristic,selection.Difficulty,selection.DifficultyRank,"",
+                Path.Combine(userData,"SongPlayData.json"),Path.Combine(userData,DeathHistoryStore.FileName),features:selection.Features,jumpSettings:selection.JumpSettings,
+                preserveExtendedWallLayers:selection.PreserveExtendedWallLayers,documents:customDocuments,timingPolicy:selection.TimingPolicy);
         }).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
         // Returning to the menu can race with our background death write. Await

@@ -158,6 +158,8 @@ LegacyTimingChecks.Run(Check);
 NominalUnitScaleChecks.Run(Check);
 NominalPlayerTrackChecks.Run(Check);
 NominalV2PlayerChecks.Run(Check);
+CustomDocumentChecks.Run(Check);
+DocumentSourceSnapshotChecks.Run(Check);
 VerticalPlayerChecks.Run(Check);
 EmptyRealNoteChecks.Run(Check);
 NominalTrackScaleChecks.Run(Check);

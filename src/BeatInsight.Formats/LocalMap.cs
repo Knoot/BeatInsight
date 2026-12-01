@@ -190,8 +190,56 @@ public static class LocalMap
         if(documents==null)throw new ArgumentNullException(nameof(documents));
         if(!includeSwingWindowWalls&&(features&(AnalysisFeatures.Reference|AnalysisFeatures.Squats))!=0)
             throw new ArgumentException("Independent note analysis cannot include wall-dependent features",nameof(features));
-        return Parse(new MapCase{Characteristic=characteristic,Difficulty=difficulty,File=documents.File},CancellationJson.Parse(documents.InfoJson,token),documents.BeatmapJson,
-            features,includeSwingWindowWalls,jumpSettings,documents,token,timingPolicy:timingPolicy);
+        var info=CancellationJson.Parse(documents.InfoJson,token);
+        var test=DocumentCase(documents,info,characteristic,difficulty,token);
+        return Parse(test,info,documents.BeatmapJson,features,includeSwingWindowWalls,jumpSettings,documents,token,timingPolicy:timingPolicy);
+    }
+    // Same request-scoped header reuse as file capture. Never retain a parsed
+    // beatmap tree or widen geometry admission for a later feature mask.
+    internal static Func<AnalysisFeatures,bool,LoadedMap> CaptureDocumentSourceWithContext(MapDocuments documents,string characteristic,string difficulty,
+        JumpSettingsSnapshot? jumpSettings,CancellationToken token,LegacyV2TimingPolicy timingPolicy)
+    {
+        token.ThrowIfCancellationRequested();
+        var info=CancellationJson.Parse(documents.InfoJson,token);
+        var test=DocumentCase(documents,info,characteristic,difficulty,token);
+        IdentityHeader? identity=null;
+        return(features,includeSwingWindowWalls)=> {
+            token.ThrowIfCancellationRequested();
+            if(!includeSwingWindowWalls&&(features&(AnalysisFeatures.Reference|AnalysisFeatures.Squats))!=0)
+                throw new ArgumentException("Independent note analysis cannot include wall-dependent features",nameof(features));
+            if(features==AnalysisFeatures.OwnDeaths&&identity!=null)
+            {
+                float length=DocumentDuration(documents,info);token.ThrowIfCancellationRequested();
+                return new LoadedMap{Json=documents.BeatmapJson,Bpm=identity.Bpm,Version=identity.Version,
+                    MappingExtensions=identity.Mapping,NoodleExtensions=identity.Noodle,
+                    Features=(string[])identity.Features.Clone(),Input=new MapInput{Duration=length}};
+            }
+            return Parse(test,info,documents.BeatmapJson,features,includeSwingWindowWalls,jumpSettings,documents,token,timingPolicy:timingPolicy,
+                headerReady:identity==null&&(features&AnalysisFeatures.OwnDeaths)!=0?value=>identity=value:null);
+        };
+    }
+    static float DocumentDuration(MapDocuments documents,JObject info)
+    {
+        var value=(info["audio"] as JObject)?["songDuration"];
+        if(!documents.DurationSeconds.HasValue&&(value==null||value.Type is not (JTokenType.Float or JTokenType.Integer)))throw new NotSupportedException("Document audio duration is unavailable");
+        float result=documents.DurationSeconds??F(value!);
+        if(!float.IsFinite(result)||result<0)throw new NotSupportedException("Invalid document audio duration");
+        return result;
+    }
+    static MapCase DocumentCase(MapDocuments documents,JObject info,string characteristic,string difficulty,CancellationToken token)
+    {
+        string file=documents.File;
+        if(file.Length==0)
+        {
+            bool old=info["_difficultyBeatmapSets"]!=null;
+            var matches=(old?Items(info["_difficultyBeatmapSets"]).Where(s=>{token.ThrowIfCancellationRequested();return (string?)s["_beatmapCharacteristicName"]==characteristic;}).SelectMany(s=>Items(s["_difficultyBeatmaps"]))
+                :Items(info["difficultyBeatmaps"]).Where(d=>{token.ThrowIfCancellationRequested();return (string?)d["characteristic"]==characteristic;}))
+                .Where(d=>{token.ThrowIfCancellationRequested();return (string?)d[old?"_difficulty":"difficulty"]==difficulty;}).Take(2).ToArray();
+            if(matches.Length!=1||matches[0][old?"_beatmapFilename":"beatmapDataFilename"] is not JValue {Type:JTokenType.String} name||string.IsNullOrEmpty((string?)name))
+                throw new NotSupportedException("Cached Info selection is missing or ambiguous");
+            file=(string)name!;
+        }
+        return new MapCase{Characteristic=characteristic,Difficulty=difficulty,File=file};
     }
     static LoadedMap Parse(MapCase test,JObject info,string json,AnalysisFeatures features,bool includeSwingWindowWalls,JumpSettingsSnapshot? jumpSettings,MapDocuments? documents,CancellationToken token,
         Func<string,string>? readAudio=null,Func<float>? readDuration=null,LegacyV2TimingPolicy timingPolicy=LegacyV2TimingPolicy.NativeDefault,Action<IdentityHeader>? headerReady=null)
@@ -199,11 +247,7 @@ public static class LocalMap
         float Duration()
         {
             if(documents==null)return readDuration!=null?readDuration():ReadDuration(info,test.Folder);
-            var value=info["audio"]?["songDuration"];
-            if(value==null||value.Type is not (JTokenType.Float or JTokenType.Integer))throw new NotSupportedException("Document audio duration is unavailable");
-            float result=F(value);
-            if(!float.IsFinite(result)||result<0)throw new NotSupportedException("Invalid document audio duration");
-            return result;
+            return DocumentDuration(documents,info);
         }
         var root = CancellationJson.Parse(json,token);
         var selected = info["_difficultyBeatmapSets"] != null

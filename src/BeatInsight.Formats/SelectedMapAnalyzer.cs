@@ -92,9 +92,10 @@ public static class SelectedMapAnalyzer
         if(features==AnalysisFeatures.None)return new SelectedMapAnalysis {MapKey=key,Features=features,TimingPolicy=request.TimingPolicy};
         var selected=request.Documents==null?LocalMap.CaseFromFile(request.BeatmapFile,request.Characteristic,request.Difficulty):null;
         Func<AnalysisFeatures,bool,LoadedMap>? fileSource=null;
+        Func<AnalysisFeatures,bool,LoadedMap>? documentSource=null;
         LoadedMap ReadMap(AnalysisFeatures requested,bool includeSwingWindowWalls=true)=>request.Documents==null
             ?(fileSource??=LocalMap.CaptureFileSourceWithContext(selected!,request.JumpSettings,token,request.TimingPolicy))(requested,includeSwingWindowWalls)
-            :LocalMap.LoadDocumentsWithContext(request.Documents,request.Characteristic,request.Difficulty,requested,includeSwingWindowWalls,request.JumpSettings,token,request.TimingPolicy);
+            :(documentSource??=LocalMap.CaptureDocumentSourceWithContext(request.Documents,request.Characteristic,request.Difficulty,request.JumpSettings,token,request.TimingPolicy))(requested,includeSwingWindowWalls);
         LoadedMap map;string? wallFailure=null,noteFailure=null,densityFailure=null;
         try{map=ReadMap(features);}
         catch(NotSupportedException e) when(!Has(AnalysisFeatures.Reference))

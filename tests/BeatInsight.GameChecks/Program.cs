@@ -5,7 +5,7 @@ using BeatInsight.Core;
 using BeatInsight.Formats;
 using Newtonsoft.Json.Linq;
 
-if(args.Length!=1)throw new ArgumentException("Supply the installed game directory.");
+if(args.Length is not (1 or 2))throw new ArgumentException("Supply the installed game directory and optional custom document case manifest.");
 string game=Path.GetFullPath(args[0]);
 AssemblyLoadContext.Default.Resolving+=(_,name)=>
 {
@@ -13,6 +13,7 @@ AssemblyLoadContext.Default.Resolving+=(_,name)=>
     return File.Exists(path)?AssemblyLoadContext.Default.LoadFromAssemblyPath(path):null;
 };
 Run(game);
+if(args.Length==2)CustomDocumentCaseChecks.Run(args[1]);
 
 [MethodImpl(MethodImplOptions.NoInlining)]
 static void Run(string game)
@@ -22,6 +23,21 @@ static void Run(string game)
     int checks=0;
     void Check(bool value,string name){if(!value)throw new Exception(name);checks++;}
     NoteData Note()=>NoteData.CreateBasicNoteData(1,2,0,1,(NoteLineLayer)0,(ColorType)0,(NoteCutDirection)1);
+    {
+        var model=(BeatmapLevelsModel)RuntimeHelpers.GetUninitializedObject(typeof(BeatmapLevelsModel));
+        var loader=(CustomLevelLoader)RuntimeHelpers.GetUninitializedObject(typeof(CustomLevelLoader));
+        var cache=new Dictionary<string,CustomLevelLoader.LoadedSaveData>();
+        const string cachedInfo="{\"_version\":\"2.1.0\",\"_customData\":{\"requirements\":[\"Noodle Extensions\"]}}";
+        cache["level"]=new CustomLevelLoader.LoadedSaveData{customLevelFolderInfo=new CustomLevelFolderInfo("unused-folder","unused",cachedInfo)};
+        typeof(BeatmapLevelsModel).GetField("_customLevelLoader",BindingFlags.Instance|BindingFlags.NonPublic)!.SetValue(model,loader);
+        typeof(CustomLevelLoader).GetField("_loadedBeatmapSaveData",BindingFlags.Instance|BindingFlags.NonPublic)!.SetValue(loader,cache);
+        Check(ReferenceEquals(BeatInsight.Mod.CachedCustomInfo.Read(model,"level"),cachedInfo),"Installed cache returns original Info text without serialization or files");
+        bool missing=false;try{BeatInsight.Mod.CachedCustomInfo.Read(model,"missing");}catch(NotSupportedException){missing=true;}
+        Check(missing,"Missing cached Info cannot fall back to disk");
+        cache["empty"]=new CustomLevelLoader.LoadedSaveData{customLevelFolderInfo=new CustomLevelFolderInfo("unused-folder","unused"," ")};
+        bool empty=false;try{BeatInsight.Mod.CachedCustomInfo.Read(model,"empty");}catch(InvalidDataException){empty=true;}
+        Check(empty,"Empty cached Info is rejected explicitly");
+    }
     foreach(string sequence in Sequences("",4))
     {
         var note=Note();bool head=false,tail=false,chain=false;int expected=1;

@@ -24,7 +24,8 @@ foreach($name in @('BeatInsight.Core.dll','BeatInsight.Formats.dll','BeatInsight
     Copy-Item -LiteralPath (Join-Path $binaryRoot $name) -Destination (Join-Path $package "Libs/$name")
 }
 & (Join-Path $PSScriptRoot 'Test-ModPackage.ps1') -GameRoot $GameRoot -PackageDirectory $package -Report (Join-Path $OutputDirectory 'package-check.json')
-$archive=Join-Path $OutputDirectory ("BeatInsight-$gameVersion.zip")
+$manifest=Get-Content -LiteralPath (Join-Path $workspace 'src/BeatInsight.Mod/manifest.json') -Raw|ConvertFrom-Json
+$archive=Join-Path $OutputDirectory ("$($manifest.name)-$($manifest.version)-$gameVersion.zip")
 [IO.Compression.ZipFile]::CreateFromDirectory($package,$archive)
 Write-Host "Package: $archive"
 Write-Host 'Package was not installed. Game runtime behavior still requires live verification.'

@@ -337,8 +337,9 @@ try {
     $hmui=[Mono.Cecil.ModuleDefinition]::ReadModule((Join-Path $GameRoot 'Beat Saber_Data/Managed/HMUI.dll'));$modules.Add($hmui)
     foreach($item in @(
         @{module=$main;type='StandardLevelDetailViewController';field='_contentIsOwnedAndReady';expected='System.Boolean'},
-        @{module=$models;type='FileSystemBeatmapLevelData';field='_difficultyBeatmaps';expected='FileDifficultyBeatmap'},
-        @{module=$models;type='FileDifficultyBeatmap';field='_beatmapPath';expected='System.String'},
+        @{module=$models;type='BeatmapLevelsModel';field='_customLevelLoader';expected='ICustomLevelLoader'},
+        @{module=$models;type='CustomLevelLoader';field='_loadedBeatmapSaveData';expected='CustomLevelLoader/LoadedSaveData'},
+        @{module=$models;type='CustomLevelFolderInfo';field='levelInfoJsonString';expected='System.String'},
         @{module=$main;type='StandardLevelDetailViewController';field='_standardLevelDetailView';expected='StandardLevelDetailView'},
         @{module=$main;type='StandardLevelDetailView';field='_levelParamsPanel';expected='LevelParamsPanel'},
         @{module=$main;type='StandardLevelDetailView';field='_beatmapDifficultySegmentedControlController';expected='BeatmapDifficultySegmentedControlController'},
@@ -348,6 +349,14 @@ try {
         $owner=$item.module.Types|Where-Object FullName -eq $item.type
         $field=$owner.Fields|Where-Object Name -eq $item.field
         if(!$field -or !$field.FieldType.FullName.Contains($item.expected)){throw "Missing or changed menu source field: $($item.type).$($item.field)"}
+    }
+    $menuSource=$plugin.Types|Where-Object FullName -eq 'BeatInsight.Mod.MenuAnalysis'
+    function Get-MenuSourceTypes($type){$type;foreach($nested in $type.NestedTypes){Get-MenuSourceTypes $nested}}
+    $menuInstructions=@(Get-MenuSourceTypes $menuSource|ForEach-Object {$_.Methods|Where-Object HasBody|ForEach-Object {$_.Body.Instructions}})
+    if($menuInstructions|Where-Object {($_.OpCode.Name -eq 'ldstr' -and $_.Operand -eq '_beatmapPath') -or
+        ($_.Operand -is [Mono.Cecil.MethodReference] -and $_.Operand.DeclaringType.FullName -eq 'System.IO.File' -and $_.Operand.Name -match '^Read')}){throw 'Menu capture must not reopen cached map files.'}
+    foreach($required in @(@{type='BeatInsight.Mod.CachedCustomInfo';method='Read'},@{type='BeatInsight.Formats.MapDocuments';method='Custom'})){
+        if(!($menuInstructions|Where-Object {$_.Operand -is [Mono.Cecil.MethodReference] -and $_.Operand.DeclaringType.FullName -eq $required.type -and $_.Operand.Name -eq $required.method})){throw 'Custom maps must be captured as original cached documents.'}
     }
     $references=[Collections.Generic.List[object]]::new()
     foreach($relative in $expected){
