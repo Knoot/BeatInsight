@@ -350,9 +350,9 @@ try {
         $field=$owner.Fields|Where-Object Name -eq $item.field
         if(!$field -or !$field.FieldType.FullName.Contains($item.expected)){throw "Missing or changed menu source field: $($item.type).$($item.field)"}
     }
-    $menuSource=$plugin.Types|Where-Object FullName -eq 'BeatInsight.Mod.MenuAnalysis'
+    $menuSources=$plugin.Types|Where-Object FullName -in @('BeatInsight.Mod.MenuAnalysis','BeatInsight.Mod.GameMapDocuments','BeatInsight.Mod.DensityApi')
     function Get-MenuSourceTypes($type){$type;foreach($nested in $type.NestedTypes){Get-MenuSourceTypes $nested}}
-    $menuInstructions=@(Get-MenuSourceTypes $menuSource|ForEach-Object {$_.Methods|Where-Object HasBody|ForEach-Object {$_.Body.Instructions}})
+    $menuInstructions=@( $menuSources|ForEach-Object {Get-MenuSourceTypes $_}|ForEach-Object {$_.Methods|Where-Object HasBody|ForEach-Object {$_.Body.Instructions}})
     if($menuInstructions|Where-Object {($_.OpCode.Name -eq 'ldstr' -and $_.Operand -eq '_beatmapPath') -or
         ($_.Operand -is [Mono.Cecil.MethodReference] -and $_.Operand.DeclaringType.FullName -eq 'System.IO.File' -and $_.Operand.Name -match '^Read')}){throw 'Menu capture must not reopen cached map files.'}
     foreach($required in @(@{type='BeatInsight.Mod.CachedCustomInfo';method='Read'},@{type='BeatInsight.Formats.MapDocuments';method='Custom'})){

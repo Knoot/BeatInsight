@@ -1,7 +1,6 @@
 using System.Linq;
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using BeatInsight.Core;
@@ -166,49 +165,7 @@ public static class MenuAnalysis
 
     static async Task<SelectedMapAnalysis> LoadAsync(MenuSelection selection,CancellationToken token)
     {
-        var result=await UnityMainThreadTaskScheduler.Factory.StartNew(()=> {
-            token.ThrowIfCancellationRequested();
-            return selection.Model.LoadBeatmapLevelDataAsync(selection.LevelId,BeatmapLevelDataVersion.Original,token);
-        }).Unwrap().ConfigureAwait(false);
-        token.ThrowIfCancellationRequested();
-        var snapshot=await UnityMainThreadTaskScheduler.Factory.StartNew(()=> {
-            token.ThrowIfCancellationRequested();
-            if(result.isError||result.beatmapLevelData==null)throw new IOException("Game loader could not load the selected level");
-            string userData=IPA.Utilities.UnityGame.UserDataPath;
-            RuntimeDiagnostics.Record("menu.source",new{provider=result.beatmapLevelData.GetType().FullName,selection.LevelId,
-                    selection.Characteristic,selection.Difficulty,features=selection.Features.ToString(),timing=selection.TimingPolicy.ToString()});
-            if(result.beatmapLevelData is BeatmapLevelDataSO bundled&&!selection.LevelId.StartsWith("custom_level_",StringComparison.OrdinalIgnoreCase))
-            {
-                var level=selection.Model.GetBeatmapLevel(selection.LevelId)??throw new FileNotFoundException("Selected level metadata is unavailable");
-                if(level.songTimeOffset!=0)throw new NotSupportedException("Bundled map audio offsets have not been validated");
-                var key=selection.Key;
-                string json=result.beatmapLevelData.GetBeatmapString(in key)??throw new FileNotFoundException("Selected bundled beatmap data is unavailable");
-                string? audio=result.beatmapLevelData.GetAudioDataString();
-                bool needDuration=(selection.Features&(AnalysisFeatures.Density|AnalysisFeatures.ImportedDeaths|AnalysisFeatures.OwnDeaths|AnalysisFeatures.Reference))!=0;
-                float duration=needDuration?(bundled.songAudioClip!=null?bundled.songAudioClip.length:level.songDuration):0;
-                var documents=MapDocuments.Bundled(json,audio,level.beatsPerMinute,duration,selection.Characteristic,selection.Difficulty);
-                RuntimeDiagnostics.Record("menu.documents",new{source="bundle",selection.LevelId,
-                    selection.Characteristic,selection.Difficulty,characters=json.Length,audioCharacters=audio?.Length,bpm=level.beatsPerMinute,duration});
-                return new SelectedMapRequest(selection.LevelId,selection.Characteristic,selection.Difficulty,selection.DifficultyRank,"",
-                    Path.Combine(userData,"SongPlayData.json"),Path.Combine(userData,DeathHistoryStore.FileName),features:selection.Features,
-                    jumpSettings:selection.JumpSettings,preserveExtendedWallLayers:selection.PreserveExtendedWallLayers,documents:documents,timingPolicy:selection.TimingPolicy);
-            }
-            if(!(result.beatmapLevelData is FileSystemBeatmapLevelData))
-                throw new NotSupportedException("This beatmap data provider is not supported by the menu analyzer");
-            var selectedKey=selection.Key;
-            string info=CachedCustomInfo.Read(selection.Model,selection.LevelId);
-            string beatmap=result.beatmapLevelData.GetBeatmapString(in selectedKey)??throw new FileNotFoundException("Selected custom beatmap data is unavailable");
-            string? customAudio=result.beatmapLevelData.GetAudioDataString();
-            bool customDuration=(selection.Features&(AnalysisFeatures.Density|AnalysisFeatures.ImportedDeaths|AnalysisFeatures.OwnDeaths|AnalysisFeatures.Reference))!=0;
-            float? length=customDuration?(selection.Model.GetBeatmapLevel(selection.LevelId)??throw new FileNotFoundException("Selected custom level metadata is unavailable")).songDuration:null;
-            var customDocuments=MapDocuments.Custom(info,beatmap,customAudio,length);
-            RuntimeDiagnostics.Record("menu.documents",new{source="custom-cache",selection.LevelId,selection.Characteristic,selection.Difficulty,
-                characters=beatmap.Length,infoCharacters=info.Length,audioCharacters=customAudio?.Length,duration=length});
-            return new SelectedMapRequest(selection.LevelId,selection.Characteristic,selection.Difficulty,selection.DifficultyRank,"",
-                Path.Combine(userData,"SongPlayData.json"),Path.Combine(userData,DeathHistoryStore.FileName),features:selection.Features,jumpSettings:selection.JumpSettings,
-                preserveExtendedWallLayers:selection.PreserveExtendedWallLayers,documents:customDocuments,timingPolicy:selection.TimingPolicy);
-        }).ConfigureAwait(false);
-        token.ThrowIfCancellationRequested();
+        var snapshot=await GameMapDocuments.CaptureAsync(selection,token,menuDiagnostics:true).ConfigureAwait(false);
         // Returning to the menu can race with our background death write. Await
         // the already queued write before opening history; never block Unity.
         if((selection.Features&AnalysisFeatures.OwnDeaths)!=0)await RuntimeCapture.PendingHistoryWrites().ConfigureAwait(false);
