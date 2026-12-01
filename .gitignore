@@ -9,3 +9,8 @@ __pycache__/
 *.pyo
 
 /BeatInsight-*.zip
+
+# Keep local research and runtime reports out of Git.
+/docs/*
+!/docs/density-api.md
+!/docs/runtime-diagnostics.md
