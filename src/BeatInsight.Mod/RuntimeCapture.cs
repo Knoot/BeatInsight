@@ -33,14 +33,21 @@ internal static class RuntimeCapture
     internal static void VerifyGameBuild()
     {
         foreach(var pair in new[] {
+#if BEATINSIGHT_GAME_1_44_1
+            (typeof(StandardLevelGameplayManager).Assembly.Location,"4125A6B94063C8470193D9C246237CCC3392255116AF4C8B2E9B243B4E210BFD"),
+            (typeof(BeatmapKey).Assembly.Location,"7705D53DA0F668920A69AB6827CBE9A5F739C0470BBF0538199A1FD396DB72EF"),
+            (typeof(GameplayModifiers).Assembly.Location,"F3B7DBE6256DF18D586B469D08CE0FBB49D727A19F39DA24A17D4BE55164BB2E")})
+#else
             (typeof(StandardLevelGameplayManager).Assembly.Location,"A276C8A50ACFAD69A3DD3A82CDE08571C3262344702B9B014C89756771B4495E"),
             (typeof(BeatmapKey).Assembly.Location,"B95112A1A581F52070195B419600591C98ADFB5E225DCB49C819F69B61C703B8"),
             (typeof(GameplayModifiers).Assembly.Location,"C45267116BB2AE61104E994AC24E9A86378055A3FEDB62B6872EEE51C2FA8C7C")})
+#endif
         {
             using var hash=SHA256.Create();
             string actual=BitConverter.ToString(hash.ComputeHash(File.ReadAllBytes(pair.Item1))).Replace("-","");
             if(actual!=pair.Item2)throw new InvalidOperationException("Unsupported game assembly: "+Path.GetFileName(pair.Item1));
         }
+        Plugin.Log.Info("Verified Beat Saber "+LocalMap.GameVersion+"; analysis profile "+LocalMap.AnalysisProfileVersion);
     }
 
     internal static void Enable()

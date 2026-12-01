@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using BeatInsight.Core;
 
 namespace BeatInsight.Formats;
@@ -24,10 +25,11 @@ internal sealed class PreparedSlider
 // overlap is geometric (not color-dependent), and head operations retain their order.
 internal static class NotePreparation
 {
-    public static MapNote[] Prepare(List<MapNote> notes, List<MapNote> bombs, List<PreparedSlider> arcs, List<PreparedSlider> chains, bool chainsBeforeArcs = false,bool prepareOrientation=true,bool preserveRawArcRoles=false)
+    public static MapNote[] Prepare(List<MapNote> notes, List<MapNote> bombs, List<PreparedSlider> arcs, List<PreparedSlider> chains, bool chainsBeforeArcs = false,bool prepareOrientation=true,bool preserveRawArcRoles=false,CancellationToken token=default)
     {
+        token.ThrowIfCancellationRequested();
         if(preserveRawArcRoles&&chains.Count!=0)throw new NotSupportedException("Combined raw arc roles do not cover chains");
-        if(prepareOrientation)NoteOrientation.Prepare(notes);
+        if(prepareOrientation)NoteOrientation.Prepare(notes,token);
         var sources=new List<object>[] {notes.Cast<object>().ToList(),bombs.Cast<object>().ToList(),arcs.Cast<object>().ToList(),chains.Cast<object>().ToList()};
         if(chainsBeforeArcs){var source=sources[2];sources[2]=sources[3];sources[3]=source;}
         var orderedNotes=new LinkedList<MapNote>();LinkedListNode<MapNote>? lastNote=null;
@@ -54,13 +56,39 @@ internal static class NotePreparation
         float Time(object item)=>item is MapNote n?n.Time:((PreparedSlider)item).Head.Time;
         var rowNotes=new List<MapNote>();var rowHeads=new List<PreparedSlider>();
         var rowTails=new List<PreparedSlider>();var pendingTails=new List<PreparedSlider>();
-        var chainGameplay=new HashSet<MapNote>();var arcHeads=new HashSet<MapNote>();HashSet<MapNote>? arcTails=preserveRawArcRoles?new HashSet<MapNote>():null;
+        var chainGameplay=new HashSet<MapNote>();var arcHeads=new HashSet<MapNote>();
+#if BEATINSIGHT_GAME_1_44_1
+        HashSet<MapNote>? arcTails=new HashSet<MapNote>();
+#else
+        HashSet<MapNote>? arcTails=preserveRawArcRoles?new HashSet<MapNote>():null;
+#endif
         HashSet<(int X,int Y)>? rawPoints=preserveRawArcRoles?new HashSet<(int,int)>():null;
         float rowStart=0;
         void MarkHead(MapNote note)
-        {arcHeads.Add(note);note.ScoringType=arcTails?.Contains(note)==true?6:2;}
+        {
+            arcHeads.Add(note);
+#if BEATINSIGHT_GAME_1_44_1
+            if(chainGameplay.Contains(note)){note.ScoringType=arcTails!.Contains(note)?10:9;return;}
+#endif
+            note.ScoringType=arcTails?.Contains(note)==true?6:2;
+        }
         void MarkTail(MapNote note)
-        {arcTails?.Add(note);note.ScoringType=chainGameplay.Contains(note)?7:arcHeads.Contains(note)?6:3;}
+        {
+            arcTails?.Add(note);
+#if BEATINSIGHT_GAME_1_44_1
+            if(chainGameplay.Contains(note)){note.ScoringType=arcHeads.Contains(note)?10:7;return;}
+#endif
+            note.ScoringType=chainGameplay.Contains(note)?7:arcHeads.Contains(note)?6:3;
+        }
+        void MarkChain(MapNote note)
+        {
+            chainGameplay.Add(note);
+#if BEATINSIGHT_GAME_1_44_1
+            note.ScoringType=arcHeads.Contains(note)?(arcTails!.Contains(note)?10:9):(arcTails!.Contains(note)?7:4);
+#else
+            note.ScoringType=4;
+#endif
+        }
         void FinishRow()
         {
             // The composed row body can retain vanilla roles before the custom
@@ -74,19 +102,26 @@ internal static class NotePreparation
             }
             foreach(var slider in rowHeads)
                 foreach(var note in rowNotes)
+                {
+                    token.ThrowIfCancellationRequested();
                     if(NoodleGeometry.Same(note,slider.Head))
                     {
-                        if(slider.Chain){chainGameplay.Add(note);note.ScoringType=4;if(slider.Noodle&&prepareOrientation)NoodleBurstPreparation.Tilt(note,slider);}
+                        if(slider.Chain){MarkChain(note);if(slider.Noodle&&prepareOrientation)NoodleBurstPreparation.Tilt(note,slider);}
                         else MarkHead(note);
                     }
+                }
             foreach(var slider in rowTails)
                 foreach(var note in rowNotes)
+                {
+                    token.ThrowIfCancellationRequested();
                     if(NoodleGeometry.Same(note,slider.TailX,slider.TailY,slider.NoodleTailX,slider.NoodleTailY))
                         MarkTail(note);
+                }
             rowNotes.Clear();rowHeads.Clear();rowTails.Clear();
         }
         while(true)
         {
+            token.ThrowIfCancellationRequested();
             int best=-1;
             for(int i=0;i<4;i++)if(positions[i]<sources[i].Count)
             {
@@ -121,9 +156,17 @@ internal static class NotePreparation
         // reference implementation excludes actual ChainHead/ChainHeadArcTail objects, then creates
         // a separate basic note from every chain. An arc may have overwritten a
         // chain head's scoring type back to ArcHead; that note must NOT be deleted.
+        bool KeepPreparedNote(MapNote note)
+        {
+            if(note.ScoringType<=0||note.ScoringType==4||note.ScoringType==7)return false;
+#if BEATINSIGHT_GAME_1_44_1
+            if(note.ScoringType==9||note.ScoringType==10)return false;
+#endif
+            return true;
+        }
         var customChains=chains.Where(s=>s.Noodle).ToArray();
         if(customChains.Length==0)
-            return orderedNotes.Where(n=>n.ScoringType>0&&n.ScoringType!=4&&n.ScoringType!=7).Concat(chains.Select(s=>s.Head)).OrderBy(n=>n.Time).ToArray();
+            return orderedNotes.Where(KeepPreparedNote).Concat(chains.Select(s=>s.Head)).OrderBy(n=>n.Time).ToArray();
         // A shared arc can change scoringType without changing burst gameplayType.
         // Replace by source identity, once, in the original note position.
         var replacements=customChains.Where(s=>!s.IsOrphan).ToDictionary(s=>s.SourceNote!,s=>s.Head);
@@ -131,7 +174,7 @@ internal static class NotePreparation
         foreach(var note in orderedNotes)
         {
             if(replacements.TryGetValue(note,out var head))result.Add(head);
-            else if(note.ScoringType>0&&note.ScoringType!=4&&note.ScoringType!=7)result.Add(note);
+            else if(KeepPreparedNote(note))result.Add(note);
         }
         result.AddRange(chains.Where(s=>!s.Noodle).Select(s=>s.Head));
         foreach(var orphan in customChains.Where(s=>s.IsOrphan))

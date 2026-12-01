@@ -5,7 +5,9 @@ param(
     [string]$GameRoot,
     [string]$Manifest,
     [string]$OutputDirectory,
-    [ValidateRange(5,3600)][int]$TimeoutSeconds = 120
+    [ValidateRange(5,3600)][int]$TimeoutSeconds = 120,
+    [string]$MenuJumpSettingsFile,
+    [switch]$CustomV2Timing
 )
 $ErrorActionPreference = 'Stop'
 $workspace = Split-Path $PSScriptRoot -Parent
@@ -32,6 +34,14 @@ if ($LASTEXITCODE) { throw 'Comparison build failed.' }
 $binary = Join-Path $buildArtifacts 'bin/BeatInsight.Compare/release/BeatInsight.Compare.dll'
 $profileVersion=[int](& dotnet $binary --profile-version)
 if($LASTEXITCODE){throw 'Failed to read analysis profile version.'}
+$menuJumpSnapshot=$null;$menuJumpIdentity=$null
+if($MenuJumpSettingsFile){
+    $menuJumpSnapshot=Join-Path $OutputDirectory 'menu-jump-settings.json'
+    Copy-Item -LiteralPath (Resolve-Path -LiteralPath $MenuJumpSettingsFile).Path -Destination $menuJumpSnapshot
+    $menuJumpIdentity=& dotnet $binary --jump-settings-identity $menuJumpSnapshot
+    if($LASTEXITCODE){throw 'Invalid menu jump settings; bulk comparison was not started.'}
+    $menuJumpIdentity=[string]$menuJumpIdentity
+}
 & dotnet $binary $GameRoot --self-test
 if ($LASTEXITCODE) { throw 'Oracle self-test failed; bulk comparison was not started.' }
 $caseDirectory = Join-Path $OutputDirectory 'cases'
@@ -87,7 +97,9 @@ $code = @(Get-ChildItem (Join-Path $workspace 'src'),(Join-Path $workspace 'tool
 $referenceFiles=@('Analysis','Preview')|ForEach-Object {Get-BeatInsightReferenceAssembly $_ $GameRoot}
 $dependencies = @($referenceFiles)+@('BeatmapCore.dll','DataModels.dll','UnityEngine.CoreModule.dll'|ForEach-Object {Join-Path $GameRoot ('Beat Saber_Data/Managed/'+$_)}) | ForEach-Object { @{file=[IO.Path]::GetRelativePath($GameRoot,$_);sha256=(Get-FileHash -LiteralPath $_).Hash} }
 $run = [ordered]@{schemaVersion=3;profileVersion=$profileVersion;startedUtc=[DateTime]::UtcNow.ToString('o');gameRoot=$GameRoot;mapsRoot=$MapsRoot;selection=$Manifest;expectedCases=$cases.Count;timeoutSeconds=$TimeoutSeconds;code=$code;dependencies=$dependencies;binarySha256=(Get-FileHash -LiteralPath $binary).Hash;inventoryErrors=$inventoryErrors.ToArray();inventorySkipped=$inventorySkipped.ToArray();inventoryWarnings=$inventoryWarnings.ToArray();inventoryPolicy='stop-at-level-root';coverage='neutral modifiers; supported extension data adapters; gameplay objects only; per-hand input order; synthetic history positions and last-100 selection; event capture not compared';cases=$cases.ToArray()}
-$run['menuCoverage']='separate selective snapshot and density values/digest; no history; jump settings unknown; full-analysis status unchanged'
+$run['menuCoverage']='separate selective snapshot and density values/digest; no history; full-analysis status unchanged'
+$run['menuLegacyTimingPolicy']=if($CustomV2Timing){'CustomSaveData'}else{'NativeDefault'}
+$run['menuJumpSettings']=if($menuJumpSnapshot){@{provided=$true;identity=$menuJumpIdentity;file='menu-jump-settings.json';sha256=(Get-FileHash -LiteralPath $menuJumpSnapshot).Hash}}else{@{provided=$false;identity='unknown'}}
 $run | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath (Join-Path $OutputDirectory 'run.json') -Encoding utf8NoBOM
 $counts = [ordered]@{pass=0;analyzed=0;mismatch=0;unsupported=0;error=0;timeout=0;crash=0}
 $menuCounts = [ordered]@{ready=0;partial=0;unsupported=0;unavailable=0;error=0;notReported=0}
@@ -104,6 +116,8 @@ try {
         $start.UseShellExecute=$false; $start.CreateNoWindow=$true
         $start.RedirectStandardOutput=$true; $start.RedirectStandardError=$true
         foreach ($argument in @($binary,$GameRoot,'--case-with-menu',$requestPath,$resultPath)) { $start.ArgumentList.Add($argument) }
+        if($menuJumpSnapshot){$start.ArgumentList.Add($menuJumpSnapshot)}
+        if($CustomV2Timing){$start.ArgumentList.Add('--custom-v2-timing')}
         $process = [Diagnostics.Process]::new();$process.StartInfo=$start
         $timer = [Diagnostics.Stopwatch]::StartNew()
         try {

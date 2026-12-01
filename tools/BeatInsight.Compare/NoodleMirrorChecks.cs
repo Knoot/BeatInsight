@@ -68,7 +68,7 @@ static class NoodleMirrorChecks
         }
         string heckPath=Path.Combine(gameRoot,"Plugins/Heck.dll");
         string hash=Comparison.HashFile(heckPath);
-        if(hash!="9E5163F09E122713543FB69F89799D1121FB712820E6B4350F7A30C5D790793C")throw new InvalidDataException("Reinspect changed quaternion mirror contract");
+        if(hash is not ("9E5163F09E122713543FB69F89799D1121FB712820E6B4350F7A30C5D790793C" or "B34D376D364D0F94ED4B53147C9DEDE1E4A9FE77880EA76B2EB0BA72B2A91DE4"))throw new InvalidDataException("Reinspect changed quaternion mirror contract");
         var heck=AssemblyLoadContext.Default.Assemblies.Single(a=>a.GetName().Name=="Heck");
         var method=heck.GetType("Heck.MirrorExtensions",true)!.GetMethods().Single(m=>m.Name=="Mirror"&&m.GetParameters().Length==2&&m.GetParameters()[0].ParameterType.FullName=="UnityEngine.Quaternion");
         var quaternionType=method.GetParameters()[0].ParameterType;

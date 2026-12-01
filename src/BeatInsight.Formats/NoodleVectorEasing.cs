@@ -3,6 +3,8 @@ using System.Collections.Generic;
 
 namespace BeatInsight.Formats;
 
+public enum NoodleEasingProfile {Classic,Normalized}
+
 internal static class NoodleVectorEasing
 {
     internal enum Kind {Linear,InQuad,OutQuad,InOutQuad,InCubic,OutCubic,InOutCubic,InQuart,OutQuart,InOutQuart,
@@ -26,8 +28,29 @@ internal static class NoodleVectorEasing
         if(t<.9f)return 12.066482f*t*t-19.635458f*t+8.898061f;
         return 10.8f*t*t-20.52f*t+10.72f;
     }
-    internal static float Apply(Kind kind,float t)
+    internal static float Apply(Kind kind,float t,NoodleEasingProfile profile=NoodleEasingProfile.Classic)
     {
+        if(profile==NoodleEasingProfile.Normalized)
+        {
+            switch(kind)
+            {
+                case Kind.InOutCubic:
+                    float cubicCenter=t-.5f,cubicAbsolute=Math.Abs(cubicCenter);
+                    return ((4*cubicAbsolute-6)*cubicAbsolute+3)*cubicCenter+.5f;
+                case Kind.InOutQuint:
+                    float center=t-.5f,absolute=Math.Abs(center);
+                    return ((((absolute*16-40)*absolute+40)*absolute-20)*absolute+5)*center+.5f;
+                case Kind.InExpo:return t<=0?t:(float)Math.Pow(2,10*t)*.0009775171f-.0009775171f;
+                case Kind.OutExpo:return t>1?t:1.0009775f-1.0009775f*(float)Math.Pow(2,-10*t);
+                case Kind.InOutExpo:
+                    if(t>1)return t;
+                    float p=t*20-10;
+                    return p<0?.5f-(.50048876f-.50048876f*(float)Math.Pow(2,p)):.5f+(.50048876f-.50048876f*(float)Math.Pow(2,-p));
+                case Kind.OutBounce:return NormalizedBounce(t);
+                case Kind.InBounce:return 1-NormalizedBounce(1-t);
+                case Kind.InOutBounce:return t<.5f?.5f*(1-NormalizedBounce(1-2*t)):.5f*NormalizedBounce(2*t-1)+.5f;
+            }
+        }
         if(kind==Kind.Linear)return t;
         if(kind>=Kind.InQuad&&kind<=Kind.InOutQuint)
         {
@@ -41,7 +64,9 @@ internal static class NoodleVectorEasing
             case Kind.OutSine:return (float)Math.Sin(t*(pi*.5f));
             case Kind.InOutSine:return .5f*(1-(float)Math.Cos(t*pi));
             case Kind.InCirc:return 1-(float)Math.Sqrt(Math.Max(0,1-t*t));
-            case Kind.OutCirc:return (float)Math.Sqrt(Math.Max(0,1-(t-1)*(t-1)));
+            // Keep the native arithmetic form: subtracting two nearly equal
+            // values loses the first representable progress above a keyframe.
+            case Kind.OutCirc:return (float)Math.Sqrt(Math.Max(float.Epsilon,(2-t)*t));
             case Kind.InOutCirc:return t<.5f?.5f*(1-(float)Math.Sqrt(Math.Max(0,1-4*t*t))):.5f*((float)Math.Sqrt(Math.Max(0,1-4*(t-1)*(t-1)))+1);
             case Kind.InExpo:return t<=0?t:(float)Math.Pow(2,10*(t-1));
             case Kind.OutExpo:return t>=1?t:1-(float)Math.Pow(2,-10*t);
@@ -52,4 +77,11 @@ internal static class NoodleVectorEasing
             default:throw new ArgumentOutOfRangeException(nameof(kind));
         }
     }
+    static float NormalizedBounce(float t)
+    {
+        float a=t-.54545456f,b=t-.81363636f,c=t-.95f;
+        return Math.Min(Math.Min(7.5625f*t*t,9.075f*a*a+.7f),Math.Min(12.066482f*b*b+.91f,10.8f*c*c+.973f));
+    }
+    internal static float EarliestProgress(Kind kind,float t)
+        =>Math.Min(Apply(kind,t),Apply(kind,t,NoodleEasingProfile.Normalized));
 }

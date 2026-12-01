@@ -15,7 +15,10 @@ static class NoodleMotionFlagChecks
             ("Plugins/Heck.dll","9E5163F09E122713543FB69F89799D1121FB712820E6B4350F7A30C5D790793C"),
             ("Plugins/CustomJSONData.dll","4F9F8EFD8012159D8995B6D936E3C21B6AA6A35E319686FA3E9B04C2B6331F7C"),
             ("Beat Saber_Data/Managed/Main.dll","A276C8A50ACFAD69A3DD3A82CDE08571C3262344702B9B014C89756771B4495E")})
-            if(Comparison.HashFile(Path.Combine(gameRoot,pin.Item1))!=pin.Item2)throw new InvalidDataException("Reinspect changed motion flag consumer");
+            if(Comparison.HashFile(Path.Combine(gameRoot,pin.Item1)) is var hash&&hash!=pin.Item2&&
+                !(pin.Item1=="Plugins/NoodleExtensions.dll"&&hash=="27AEA38F44F70D3E0EC4A1893E958BCC2FE3F5E4C6247FE780B331CB4C1F8B89")&&
+                !(pin.Item1=="Plugins/Heck.dll"&&hash=="B34D376D364D0F94ED4B53147C9DEDE1E4A9FE77880EA76B2EB0BA72B2A91DE4"))throw new InvalidDataException("Reinspect changed motion flag consumer");
+        bool normalizedSpawn=Comparison.HashFile(Path.Combine(gameRoot,"Plugins/NoodleExtensions.dll"))=="27AEA38F44F70D3E0EC4A1893E958BCC2FE3F5E4C6247FE780B331CB4C1F8B89";
         GameLoader.Load(gameRoot,"""{"version":"3.3.0","colorNotes":[],"obstacles":[]}""",120,noodleExtensions:true);
         const BindingFlags flags=BindingFlags.Instance|BindingFlags.Public|BindingFlags.NonPublic;
         var main=AssemblyLoadContext.Default.LoadFromAssemblyName(new AssemblyName("Main"));
@@ -88,10 +91,10 @@ static class NoodleMotionFlagChecks
             Vector3 Vector(string name)=>(Vector3)spawnType.GetField(name)!.GetValue(output)!;
             var start=Vector("moveStartOffset");var moveEnd=Vector("moveEndOffset");var end=Vector("jumpEndOffset");
             float gravityBase=(float)spawnType.GetField("gravityBase")!.GetValue(output)!;
-            float target=coordinates?1.5f:layer,begin=!bomb&&gravity?target:rowLayer;
+            float target=coordinates?1.5f:layer,begin=gravity&&(!bomb||normalizedSpawn)?target:rowLayer;
             float x=coordinates?.45f:-.9f;if(mirror)x=-x;
             float highest=.525f*target+.858333f+offset;
-            float expectedPeak=highest+(bomb&&gravity?.6f*(rowLayer-target):0);
+            float expectedPeak=highest+(bomb&&gravity&&!normalizedSpawn?.6f*(rowLayer-target):0);
             variableType.GetField("_halfJumpDuration",flags)!.SetValue(variable,halfJump);
             float actualGravity=(float)calculateGravity.Invoke(variable,new object[]{gravityBase})!;
             // The installed jump's scalar parabola at elapsed = halfJump. Native
@@ -123,6 +126,8 @@ static class NoodleMotionFlagChecks
             }
             if(!pass)failed++;results.Add(new{bomb,major,mirror,gravity,look,layer,rowLayer,coordinates,offset,halfJump,startY=start.y,endY=end.y,gravityBase,actualGravity,peak,expectedPeak,pass});
         }
+        var durationEvidence=NoodleJumpDurationChecks.Run(managerType,manager,movement,variable,normalizedSpawn);
+        failed+=(int)Newtonsoft.Json.Linq.JObject.FromObject(durationEvidence)["failed"]!;
         using var module=ModuleDefinition.ReadModule(Path.Combine(gameRoot,"Plugins/NoodleExtensions.dll"));
         var lookMethod=module.Types.Single(t=>t.FullName=="NoodleExtensions.HarmonyPatches.Objects.NoteJumpNoodlifier").Methods.Single(m=>m.Name=="DoNoteLook");
         if(!lookMethod.Body.Instructions.Any(i=>i.Operand is MethodReference m&&m.Name=="get_DisableLook")
@@ -136,8 +141,8 @@ static class NoodleMotionFlagChecks
             if(consumers.Length!=3)throw new InvalidDataException("Motion flag consumers changed: "+flag);
             readers.Add(new{flag,consumers=consumers.Select(m=>m.FullName).ToArray()});
         }
-        return new{schemaVersion=1,profileVersion=BeatInsight.Formats.LocalMap.AnalysisProfileVersion,cases,failed,bombTrackSamples,readers,results,gameStarted=false,referenceUsed=false,
-            scope="actual note constructors, mirror/postfix, deserialized lookup, GetJumpingNoteSpawnData and native gravity calculation with controlled post-mirror row layer, height and half-jump duration; independent scalar peak gold including bomb start/gravity mismatch; actual bomb track lookup, per-object entry plus neutral path scale at early/nominal times; flag consumers/look branch audited; Unity transforms and full jump lifecycle not executed"};
+        return new{schemaVersion=1,normalizedSpawn,profileVersion=BeatInsight.Formats.LocalMap.AnalysisProfileVersion,cases,failed,durationEvidence,bombTrackSamples,readers,results,gameStarted=false,referenceUsed=false,
+            scope="actual note constructors, mirror/postfix, deserialized lookup, GetJumpingNoteSpawnData and native gravity calculation with controlled post-mirror row layer, height and half-jump duration; independent scalar peak gold with version-specific bomb start/gravity behavior; actual bomb track lookup, per-object entry plus neutral path scale at early/nominal times; flag consumers/look branch audited; Unity transforms and full jump lifecycle not executed"};
     }
 }
 

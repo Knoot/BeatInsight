@@ -11,17 +11,24 @@ namespace BeatInsight.Compare;
 
 public static class HeckMapChecks
 {
+    internal static bool IsMissingTrackRejection(JObject evidence)
+    {
+        if(evidence["errors"] is not JArray errors||errors.Count is not (1 or 2)
+            ||(int?)evidence["failed"]!=errors.Count||(int?)evidence["structuralFailed"]!=0)return false;
+        bool Cause(JToken error)=>error.ToString().Contains("Could not find track [missing]",StringComparison.Ordinal);
+        return errors.Any(Cause)&&errors.All(e=>Cause(e)||e.ToString()=="Could not parse custom data for custom event [AnimateTrack] at [0]");
+    }
     static readonly List<string> logErrors=new();
     static Type? loggerType;
     static bool propertiesRegistered;
     public static object Identity(object instructions)=>instructions;
     public static void Log(object? logger,object message,bool error){if(error)logErrors.Add(message.ToString()??"");}
     public static void PluginLog(object level,string message){if(level.ToString() is string name&&(name.Contains("Error",StringComparison.Ordinal)||name.Contains("Critical",StringComparison.Ordinal)))logErrors.Add(message);}
-    public static object Run(string gameRoot,BeatmapData map,float bpm,BeatmapData? originalMap=null,bool leftHanded=false,Action<string,object>? capture=null)
+    public static object Run(string gameRoot,BeatmapData map,float bpm,BeatmapData? originalMap=null,bool leftHanded=false,Action<string,object>? capture=null,Action<IDictionary>? captureTracks=null,bool chromaEnabled=true)
     {
         const BindingFlags flags=BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.Instance|BindingFlags.Static;
-        if(Comparison.HashFile(Path.Combine(gameRoot,"Plugins/Heck.dll"))!="9E5163F09E122713543FB69F89799D1121FB712820E6B4350F7A30C5D790793C")throw new InvalidDataException("Reinspect changed map deserializer");
-        if(Comparison.HashFile(Path.Combine(gameRoot,"Plugins/Chroma.dll"))!="7B0B532AED6C841C631686F44C739AACFFCAEE05F2E9A9C3AF516C2C4920BC37")throw new InvalidDataException("Reinspect changed track property registrations");
+        if(Comparison.HashFile(Path.Combine(gameRoot,"Plugins/Heck.dll")) is not ("9E5163F09E122713543FB69F89799D1121FB712820E6B4350F7A30C5D790793C" or "B34D376D364D0F94ED4B53147C9DEDE1E4A9FE77880EA76B2EB0BA72B2A91DE4"))throw new InvalidDataException("Reinspect changed map deserializer");
+        if(Comparison.HashFile(Path.Combine(gameRoot,"Plugins/Chroma.dll")) is not ("7B0B532AED6C841C631686F44C739AACFFCAEE05F2E9A9C3AF516C2C4920BC37" or "F051CDD86080415C124554F79F0DF4A184E069103CA5B0B39D988B867333CA13"))throw new InvalidDataException("Reinspect changed track property registrations");
         var heck=AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(gameRoot,"Plugins/Heck.dll"));
         var noodle=AssemblyLoadContext.Default.Assemblies.Single(a=>a.GetName().Name=="NoodleExtensions");
         var chroma=AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(gameRoot,"Plugins/Chroma.dll"));
@@ -77,16 +84,16 @@ public static class HeckMapChecks
         foreach(var binding in new[]{("Heck",heck.GetType("Heck.CustomDataDeserializer",true)!),("NoodleExtensions",noodle.GetType("NoodleExtensions.CustomDataDeserializer",true)!),("Chroma",chroma.GetType("Chroma.CustomDataDeserializer",true)!)})
         {
             var registration=managerType.GetMethod("Register",flags)!.Invoke(manager,new object[]{binding.Item1,binding.Item2})!;
-            registration.GetType().GetProperty("Enabled",flags)!.SetValue(registration,true);
+            registration.GetType().GetProperty("Enabled",flags)!.SetValue(registration,binding.Item1!="Chroma"||chromaEnabled);
         }
         var disabled=managerType.GetMethod("Register",flags)!.Invoke(manager,new object[]{"probe-disabled",heck.GetType("Heck.CustomDataDeserializer",true)!})!;
         var levelType=original.GetParameters()[0].ParameterType;
         var level=RuntimeHelpers.GetUninitializedObject(levelType);levelType.GetField("beatsPerMinute",flags)!.SetValue(level,bpm);
         object?[] args={manager,level,map,originalMap??map,leftHanded,null,null};logErrors.Clear();
         compiled.Method.Invoke(null,args);
-        var tracks=(IDictionary)args[5]!;
+        var tracks=(IDictionary)args[5]!;captureTracks?.Invoke(tracks);
         var bindings=((IEnumerable)args[6]!).Cast<object>().ToArray();var results=new List<object>();int failed=0;
-        if(bindings.Length!=3||(bool)disabled.GetType().GetProperty("Enabled",flags)!.GetValue(disabled)!
+        if(bindings.Length!=(chromaEnabled?3:2)||(bool)disabled.GetType().GetProperty("Enabled",flags)!.GetValue(disabled)!
             ||disabled.GetType().GetField("_instance",flags)!.GetValue(disabled)!=null)failed++;
         int expectedObjects=((IEnumerable)map.GetType().GetProperty("beatmapObjectDatas")!.GetValue(map)!).Cast<object>().Count();
         if(expectedObjects!=OracleBridge.GetItems(map).OfType<BeatmapObjectData>().Count())failed++;
@@ -195,9 +202,9 @@ public static class HeckMapChecks
             onlyQuaternionFailures&=expected;if(expected)unityQuaternionFailures++;
         }
         failed+=logErrors.Count;
-        return new{cases=1,failed,structuralFailed,onlyQuaternionFailures,unityQuaternionFailures,trackNames=tracks.Keys.Cast<string>().Order(StringComparer.Ordinal).ToArray(),bindings=results,burstRegistration,objectCallbacks,
+        return new{cases=1,failed,structuralFailed,onlyQuaternionFailures,unityQuaternionFailures,chromaEnabled,trackNames=tracks.Keys.Cast<string>().Order(StringComparer.Ordinal).ToArray(),bindings=results,burstRegistration,objectCallbacks,
             errors=logErrors.ToArray(),managerExceptionRegions=original.GetMethodBody()!.ExceptionHandlingClauses.Count,
-            scope="Full installed Heck DeserializerManager with actual register/enable/Create/early-deserialize/module-deserialize; real track builder and point definitions; Heck, Noodle and Chroma modules including environment/material early track registration. Manager SiraLog calls routed to memory; no plugin startup, environment object construction, event dispatch, DI lifecycle or all-mod ordering."};
+            scope="Full installed Heck DeserializerManager with actual register/enable/Create/early-deserialize/module-deserialize; real track builder and point definitions; Heck/Noodle and optional Chroma module for environment/material early track registration. Manager SiraLog calls routed to memory; no plugin startup, environment object construction, event dispatch, DI lifecycle or all-mod ordering."};
         }
         finally{for(int i=0;i<pluginLogs.Length;i++)pluginLogs[i].SetValue(null,previousLogs[i]);}
     }

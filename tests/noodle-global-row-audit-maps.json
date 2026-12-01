@@ -2,6 +2,24 @@
   "schemaVersion": 1,
   "maps": [
     {
+      "Folder": "3eefc (Lifelike - BanditByTheStreet)",
+      "Characteristic": "Standard",
+      "Difficulty": "ExpertPlus",
+      "File": "ExpertPlusStandard.dat"
+    },
+    {
+      "Folder": "520c6 (Infinite - RateGyro & xxZAROKxx)",
+      "Characteristic": "Standard",
+      "Difficulty": "ExpertPlus",
+      "File": "ExpertPlusStandard.dat"
+    },
+    {
+      "Folder": "1ff61 (Death By Glamour - Various Mappers)",
+      "Characteristic": "Standard",
+      "Difficulty": "ExpertPlus",
+      "File": "ExpertPlusStandard.dat"
+    },
+    {
       "Folder": "38591 (Paradise - RateGyro)",
       "Characteristic": "Standard",
       "Difficulty": "ExpertPlus",
@@ -60,6 +78,54 @@
       "Characteristic": "OneSaber",
       "Difficulty": "Expert",
       "File": "ExpertOneSaber.dat"
+    },
+    {
+      "Folder": "27576 (mikuri - AsunoYozora Shokaihan)",
+      "Characteristic": "Standard",
+      "Difficulty": "ExpertPlus",
+      "File": "ExpertPlusStandard.dat"
+    },
+    {
+      "Folder": "333d8 (Golden Hour - RateGyro & TheCzar1994)",
+      "Characteristic": "Standard",
+      "Difficulty": "Expert",
+      "File": "ExpertStandard.dat"
+    },
+    {
+      "Folder": "333d8 (Golden Hour - RateGyro & TheCzar1994)",
+      "Characteristic": "Standard",
+      "Difficulty": "ExpertPlus",
+      "File": "ExpertPlusStandard.dat"
+    },
+    {
+      "Folder": "3a510 (All Of Me - MadChase)",
+      "Characteristic": "Standard",
+      "Difficulty": "ExpertPlus",
+      "File": "ExpertPlusStandard.dat"
+    },
+    {
+      "Folder": "333d8 (Golden Hour - RateGyro & TheCzar1994)",
+      "Characteristic": "Standard",
+      "Difficulty": "Hard",
+      "File": "HardStandard.dat"
+    },
+    {
+      "Folder": "41fd3 (The Line - RateGyro)",
+      "Characteristic": "Standard",
+      "Difficulty": "Hard",
+      "File": "HardStandard.dat"
+    },
+    {
+      "Folder": "41fd3 (The Line - RateGyro)",
+      "Characteristic": "Standard",
+      "Difficulty": "Expert",
+      "File": "ExpertStandard.dat"
+    },
+    {
+      "Folder": "41fd3 (The Line - RateGyro)",
+      "Characteristic": "Standard",
+      "Difficulty": "ExpertPlus",
+      "File": "ExpertPlusStandard.dat"
     }
   ]
 }

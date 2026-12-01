@@ -6,6 +6,7 @@
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <Version>0.1.0</Version>
+    <GameVersion Condition="'$(GameVersion)' == ''">1.40.8</GameVersion>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../BeatInsight.Core/BeatInsight.Core.csproj" />
@@ -29,13 +30,25 @@
     <Reference Include="UnityEngine.CoreModule" HintPath="$(GameRoot)/Beat Saber_Data/Managed/UnityEngine.CoreModule.dll" Private="false" />
     <Reference Include="UnityEngine.AudioModule" HintPath="$(GameRoot)/Beat Saber_Data/Managed/UnityEngine.AudioModule.dll" Private="false" />
     <Reference Include="UnityEngine.PhysicsModule" HintPath="$(GameRoot)/Beat Saber_Data/Managed/UnityEngine.PhysicsModule.dll" Private="false" />
+    <Reference Include="UnityEngine.ImageConversionModule" HintPath="$(GameRoot)/Beat Saber_Data/Managed/UnityEngine.ImageConversionModule.dll" Private="false" />
   </ItemGroup>
   <ItemGroup>
     <!-- The game resolves these dependencies. Avoid recursively resolving its
          unrelated framework assemblies against the build machine's references. -->
     <Reference Update="@(Reference)" ExternallyResolved="true" />
   </ItemGroup>
-  <ItemGroup><EmbeddedResource Include="manifest.json" /><EmbeddedResource Include="Settings.bsml" /></ItemGroup>
+  <ItemGroup><EmbeddedResource Include="$(IntermediateOutputPath)BeatInsight.manifest.json" LogicalName="BeatInsight.Mod.manifest.json" /><EmbeddedResource Include="Settings.bsml" /></ItemGroup>
+  <Target Name="GenerateGameManifest" BeforeTargets="PrepareForBuild">
+    <Error Condition="'$(GameVersion)' != '1.40.8' and '$(GameVersion)' != '1.44.1'" Text="Supported GameVersion values: 1.40.8, 1.44.1." />
+    <MakeDir Directories="$(IntermediateOutputPath)" />
+    <PropertyGroup>
+      <GameManifest>$([System.Text.RegularExpressions.Regex]::Replace($([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/manifest.json')), '&quot;gameVersion&quot;\s*:\s*&quot;[^&quot;]+&quot;', '&quot;gameVersion&quot;: &quot;$(GameVersion)&quot;'))</GameManifest>
+      <GameBsmlVersion Condition="'$(GameVersion)' == '1.44.1'">^1.14.1</GameBsmlVersion>
+      <GameBsmlVersion Condition="'$(GameVersion)' != '1.44.1'">^1.12.5</GameBsmlVersion>
+      <GameManifest>$([System.Text.RegularExpressions.Regex]::Replace('$(GameManifest)', '&quot;BeatSaberMarkupLanguage&quot;\s*:\s*&quot;[^&quot;]+&quot;', '&quot;BeatSaberMarkupLanguage&quot;: &quot;$(GameBsmlVersion)&quot;'))</GameManifest>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(IntermediateOutputPath)BeatInsight.manifest.json" Lines="$(GameManifest)" Overwrite="true" WriteOnlyWhenDifferent="true" Encoding="UTF-8" />
+  </Target>
   <Target Name="ValidateGameDependencies" BeforeTargets="ResolveAssemblyReferences">
     <Error Condition="'$(GameRoot)' == ''" Text="Configure GameRoot in paths.props or BEATINSIGHT_GAME_ROOT." />
     <Error Condition="!Exists('$(GameRoot)/Beat Saber_Data/Managed/IPA.Loader.dll')" Text="Configured game has no BSIPA loader." />

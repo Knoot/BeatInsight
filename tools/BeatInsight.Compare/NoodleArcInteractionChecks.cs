@@ -14,7 +14,7 @@ static class NoodleArcInteractionChecks
         foreach(var pinned in new[]{("NoodleExtensions","FE50124E33631EED7ECB78EA1A19BB7EA64CC12974B0298DAD991672C2ABDA95"),("Heck","9E5163F09E122713543FB69F89799D1121FB712820E6B4350F7A30C5D790793C"),("CustomJSONData","4F9F8EFD8012159D8995B6D936E3C21B6AA6A35E319686FA3E9B04C2B6331F7C")})
         {
             string hash=Comparison.HashFile(Path.Combine(gameRoot,"Plugins",pinned.Item1+".dll"));
-            if(hash!=pinned.Item2)throw new InvalidDataException("Reinspect changed arc interaction consumer: "+pinned.Item1);
+            if(hash!=pinned.Item2&&!(pinned.Item1=="NoodleExtensions"&&hash=="27AEA38F44F70D3E0EC4A1893E958BCC2FE3F5E4C6247FE780B331CB4C1F8B89")&&!(pinned.Item1=="Heck"&&hash=="B34D376D364D0F94ED4B53147C9DEDE1E4A9FE77880EA76B2EB0BA72B2A91DE4"))throw new InvalidDataException("Reinspect changed arc interaction consumer: "+pinned.Item1);
             audits.Add(new{assembly=pinned.Item1,sha256=hash});
         }
         using var module=ModuleDefinition.ReadModule(Path.Combine(gameRoot,"Plugins/NoodleExtensions.dll"));

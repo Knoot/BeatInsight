@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Threading;
 using Newtonsoft.Json.Linq;
 
 namespace BeatInsight.Formats;
@@ -7,8 +8,9 @@ namespace BeatInsight.Formats;
 // Nominal prepared-object times only. No swing, pose or history-index admission.
 internal static class NoodleDensityProjection
 {
-    internal static bool Project(JObject root,int major,string characteristic)
+    internal static bool Project(JObject root,int major,string characteristic,CancellationToken token=default)
     {
+        token.ThrowIfCancellationRequested();
         bool preserveRows=false;
         if(major is not (2 or 3))return false;
         if(characteristic is not ("Standard" or "Lawless" or "OneSaber" or "NoArrows"))
@@ -30,6 +32,7 @@ internal static class NoodleDensityProjection
                 &&!double.IsNaN((double)value)&&!double.IsInfinity((double)value)&&Math.Abs((double)value)<=float.MaxValue;
             foreach(var arc in arcs)
             {
+                token.ThrowIfCancellationRequested();
                 if(arc is not JObject||!Number(Default(arc["b"]))||!Number(Default(arc["tb"]))||(double)Default(arc["tb"])<(double)Default(arc["b"])
                     ||Default(arc["c"]).Type!=JTokenType.Integer||((double)Default(arc["c"]) is not (0 or 1))
                     ||new[]{"x","y","tx","ty"}.Any(k=>Default(arc[k]).Type!=JTokenType.Integer||(double)Default(arc[k])<int.MinValue||(double)Default(arc[k])>int.MaxValue)
@@ -56,9 +59,13 @@ internal static class NoodleDensityProjection
         string collection=major==2?"_notes":"colorNotes",dataKey=major==2?"_customData":"customData",fakeKey=major==2?"_fake":"NE_fake";
         if(root[collection]!=null&&root[collection]!.Type!=JTokenType.Null&&root[collection] is not JArray)
             throw new NotSupportedException("Invalid colored note array for independent density");
-        var notes=new JArray();
-        foreach(var item in (root[collection] as JArray)??new JArray())
+        // This is the private working tree parsed for this load. Normalize its
+        // note objects in place; LoadedMap.Json keeps the original document.
+        var notes=(root[collection] as JArray)??new JArray();
+        var items=notes.ToArray();notes.RemoveAll();
+        foreach(var item in items)
         {
+            token.ThrowIfCancellationRequested();
             if(item is not JObject)throw new NotSupportedException("Invalid colored note for independent density");
             var color=item[major==2?"_type":"c"]??(major==3?new JValue(0):null);
             if(color?.Type!=JTokenType.Integer)throw new NotSupportedException("Invalid note color for independent density");
@@ -71,11 +78,28 @@ internal static class NoodleDensityProjection
             if(item[dataKey]!=null&&item[dataKey]!.Type!=JTokenType.Null&&item[dataKey] is not JObject)
                 throw new NotSupportedException("Invalid note metadata for independent density");
             bool fake=NoodleFakeData.IsFake(item,major);
-            var note=major==2?new JObject{["_time"]=beat.DeepClone(),["_type"]=color.DeepClone(),["_lineIndex"]=0,["_lineLayer"]=0,["_cutDirection"]=1}:
-                new JObject{["b"]=beat.DeepClone(),["c"]=color.DeepClone(),["x"]=0,["y"]=0,["d"]=1};
-            if(preserveRows){note=RowObject(item,false);note["c"]=color.DeepClone();}
-            if(fake&&!preserveRows)note[dataKey]=new JObject{[fakeKey]=true};
-            notes.Add(note);
+            if(preserveRows)
+            {
+                var note=RowObject(item,false);note["c"]=color.DeepClone();notes.Add(note);
+            }
+            else
+            {
+                var note=(JObject)item;
+                string beatKey=major==2?"_time":"b",colorKey=major==2?"_type":"c";
+                for(var property=note.First as JProperty;property!=null;)
+                {
+                    var next=property.Next as JProperty;
+                    if(property.Name!=beatKey&&property.Name!=colorKey)property.Remove();
+                    property=next;
+                }
+                if(note[beatKey]==null)note[beatKey]=beat;
+                if(note[colorKey]==null)note[colorKey]=color;
+                note[major==2?"_lineIndex":"x"]=0;
+                note[major==2?"_lineLayer":"y"]=0;
+                note[major==2?"_cutDirection":"d"]=1;
+                if(fake)note[dataKey]=new JObject{[fakeKey]=true};
+                notes.Add(note);
+            }
         }
         string versionKey=major==2?"_version":"version",eventsKey=major==2?"_events":"bpmEvents";
         var version=root[versionKey]?.DeepClone();var events=root[eventsKey]?.DeepClone();
@@ -83,6 +107,8 @@ internal static class NoodleDensityProjection
         var rowBombs=preserveRows?new JArray(((root["bombNotes"] as JArray)??new JArray()).Select(b=>RowObject(b,false))):null;
         var rowChains=preserveRows?new JArray(((root["burstSliders"] as JArray)??new JArray()).Select(c=>RowObject(c,true,true))):null;
         // Discard geometry/event metadata only on the separately gated density path.
+        // Detach before reattaching: JSON.NET clones tokens that still have a parent.
+        if(notes.Parent!=null)notes.Replace(JValue.CreateNull());
         root.RemoveAll();root[versionKey]=version;root[collection]=notes;
         if(events!=null)root[eventsKey]=events;
         if(preserveRows){root["sliders"]=rowArcs;root["bombNotes"]=rowBombs;root["burstSliders"]=rowChains;}

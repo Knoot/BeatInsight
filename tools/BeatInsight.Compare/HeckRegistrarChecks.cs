@@ -43,7 +43,8 @@ static class HeckRegistrarChecks
     public static object Run(string gameRoot)
     {
         foreach(var pin in new[]{("Plugins/Heck.dll","9E5163F09E122713543FB69F89799D1121FB712820E6B4350F7A30C5D790793C"),("Libs/MonoMod.Utils.dll","B712EC7781C5BFC9F8A1B65527A43478BCBD0F022A7ED2D2B1823923DC2C1DE8")})
-            if(Comparison.HashFile(Path.Combine(gameRoot,pin.Item1))!=pin.Item2)throw new InvalidDataException("Reinspect changed registrar backend");
+            if(Comparison.HashFile(Path.Combine(gameRoot,pin.Item1)) is var hash&&hash!=pin.Item2&&
+                !(pin.Item1=="Plugins/Heck.dll"&&hash=="B34D376D364D0F94ED4B53147C9DEDE1E4A9FE77880EA76B2EB0BA72B2A91DE4"))throw new InvalidDataException("Reinspect changed registrar backend");
         const BindingFlags flags=BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.Instance|BindingFlags.Static;
         var heck=AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(gameRoot,"Plugins/Heck.dll"));
         var type=heck.GetType("Heck.HarmonyPatches.BurstSliderDataRegisterer",true)!;

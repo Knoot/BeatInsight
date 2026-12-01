@@ -1,4 +1,8 @@
 using System;
+using System.Globalization;
+using System.IO;
+using System.Threading;
+using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
 namespace BeatInsight.Formats;
@@ -42,11 +46,22 @@ internal static class NoodleFakeData
         return appended;
     }
     public static string WithoutFakeWalls(JObject root,int major)
+        =>WithoutFakeWallsCancelable(root,major,default);
+    internal static string WithoutFakeWallsCancelable(JObject root,int major,CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
         string name=major==2?"_obstacles":"obstacles",version=major==2?"_version":"version";
-        var output=new JObject {[version]=root[version]?.DeepClone()??new JValue(major+".0.0")};
-        var selected=new JArray();output[name]=selected;
-        if(root[name] is JArray walls)foreach(var wall in walls)if(!IsFake(wall,major))selected.Add(wall.DeepClone());
-        return output.ToString(Newtonsoft.Json.Formatting.None);
+        using var text=new StringWriter(CultureInfo.InvariantCulture);
+        using var writer=new JsonTextWriter(text);
+        writer.WriteStartObject();writer.WritePropertyName(version);
+        SquatDocument.WriteValue(writer,root[version]??new JValue(major+".0.0"),token);
+        writer.WritePropertyName(name);writer.WriteStartArray();
+        if(root[name] is JArray walls)foreach(var wall in walls)
+        {
+            token.ThrowIfCancellationRequested();
+            if(!IsFake(wall,major))SquatDocument.WriteValue(writer,wall,token);
+        }
+        writer.WriteEndArray();writer.WriteEndObject();writer.Flush();
+        token.ThrowIfCancellationRequested();return text.ToString();
     }
 }

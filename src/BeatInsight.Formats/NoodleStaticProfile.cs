@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections;
+using System.Threading;
 using Newtonsoft.Json.Linq;
 
 namespace BeatInsight.Formats;
@@ -14,7 +15,12 @@ internal static class NoodleStaticProfile
         "noteJumpMovementSpeed","_noteJumpMovementSpeed","noteJumpStartBeatOffset","_noteJumpStartBeatOffset"};
     static readonly HashSet<string> LegacyDefaultFlags=new HashSet<string>(StringComparer.Ordinal) {"_disableNoteGravity","_disableNoteLook"};
     static readonly HashSet<string> DefaultFlags=new HashSet<string>(StringComparer.Ordinal) {"disableNoteGravity","disableNoteLook","disableBadCutDirection","disableBadCutSpeed","disableBadCutSaberType"};
-    static void Unsupported(JToken value,string reason)=>throw new NotSupportedException("Unsupported Noodle Extensions gameplay data: "+reason+" ("+value.Path+")");
+    static void Unsupported(JToken value,string reason,bool noteContext=false)
+    {
+        string message="Unsupported Noodle Extensions gameplay data: "+reason+" ("+value.Path+")";
+        if(noteContext)throw new NoteContextUnavailableException(message);
+        throw new NotSupportedException(message);
+    }
     internal static bool IsNeutralMetadataName(string name)=>name=="_isAnchor"||name=="_paul";
     internal static string TrackKey(bool old)=>old?"_track":"track";
     internal static bool IsEmptyTrackValue(object? value)
@@ -24,13 +30,17 @@ internal static class NoodleStaticProfile
         return value is IList list&&list.Count==0;
     }
     internal static void ValidateTrackAssignment(JToken value,bool allowNamed)
+        =>ValidateTrackAssignmentCancelable(value,allowNamed,default);
+    internal static void ValidateTrackAssignmentCancelable(JToken value,bool allowNamed,CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
         if(IsEmptyTrackValue(value))return;
         if(!allowNamed)Unsupported(value,"named tracks need a validated geometry-neutral context");
         if(value.Type==JTokenType.String&&!string.IsNullOrEmpty((string?)value))return;
         if(value is JArray array&&array.Count>0)
         {
-            foreach(var item in array)if(item.Type!=JTokenType.String||string.IsNullOrEmpty((string?)item))Unsupported(item,"invalid static track name");
+            foreach(var item in array){token.ThrowIfCancellationRequested();if(item.Type!=JTokenType.String||string.IsNullOrEmpty((string?)item))Unsupported(item,"invalid static track name");}
+            token.ThrowIfCancellationRequested();
             return;
         }
         Unsupported(value,"invalid static track assignment");
@@ -52,7 +62,7 @@ internal static class NoodleStaticProfile
             Unsupported(value,"structured or invalid _paul metadata");
         return true;
     }
-    public static void Validate(JObject root,int major,bool notes,bool walls,float bpm,out HashSet<string> nominalTracks)
+    public static void Validate(JObject root,int major,bool notes,bool walls,float bpm,out HashSet<string> nominalTracks,CancellationToken token=default,bool allowPropertyOnlyTracks=false)
     {
         nominalTracks=new HashSet<string>(StringComparer.Ordinal);
         if(!notes&&!walls)return;
@@ -68,21 +78,21 @@ internal static class NoodleStaticProfile
                 if(array.Count>0)
                 {
                     bool canonical=key==(major==2?"_customData":"customData")&&events==(major==2?"_customEvents":"customEvents");
-                    var relevant=array;
-                    bool visual=NoodleVisualEvents.IsVisual(array,major);
-                    if(canonical&&major==3&&!visual&&NoodleTrackScope.TrySelect(root,array,notes,walls,out var scoped))
-                    {relevant=scoped;visual=NoodleVisualEvents.IsVisual(relevant,major);}
+                    IEnumerable<JToken> relevant=array;
+                    bool visual=NoodleVisualEvents.IsVisualCancelable(array,major,token);
+                    if(canonical&&major==3&&!visual&&NoodleTrackScope.TrySelectReadOnly(root,array,notes,walls,out var scoped,token))
+                    {relevant=scoped;visual=NoodleVisualEvents.IsVisualEvents(relevant,major,token);}
                     if(!canonical)staticTracks=false;
                     else if(!visual)
                     {
-                        if(NoodleNominalTracks.TryRead(relevant,major,root,bpm,notes,out var affected))nominalTracks.UnionWith(affected);
+                        if(NoodleNominalTracks.TryReadEventsCancelable(relevant,major,root,bpm,notes,out var affected,token))nominalTracks.UnionWith(affected);
                         else staticTracks=false;
                     }
                 }
                 foreach(var item in array)
                 {
                     if(item is not JObject){Unsupported(item,"invalid custom event");return;}
-                    if((string?)item[major==2?"_type":"t"]=="AssignPlayerToTrack")Unsupported(item,"player track transformation");
+                    if((string?)item[major==2?"_type":"t"]=="AssignPlayerToTrack")Unsupported(item,"player track transformation",notes);
                 }
             }
             if(!IsEmptyTrackValue(custom["environment"])||!IsEmptyTrackValue(custom["_environment"]))staticTracks=false;
@@ -94,16 +104,18 @@ internal static class NoodleStaticProfile
                 if(fake=="fakeBurstSliders"&&fakes.Count>0)Unsupported(fakes,"fake burst sliders require a dedicated row-processing profile");
             }
         }
-        var isolatedVisualTracks=staticTracks?new HashSet<string>(StringComparer.Ordinal):NoodleIsolatedVisualTracks.Read(root,major,notes);
+        var isolatedVisualTracks=staticTracks?new HashSet<string>(StringComparer.Ordinal):NoodleIsolatedVisualTracks.ReadCancelable(root,major,notes,allowPropertyOnlyTracks,token);
         var collections=new List<string>();
         if(notes)collections.AddRange(major==2?new[]{"_notes","_sliders"}:new[]{"colorNotes","bombNotes","sliders","burstSliders"});
         if(walls)collections.Add(major==2?"_obstacles":"obstacles");
         foreach(string name in collections)
         {
+            token.ThrowIfCancellationRequested();
             if(root[name]==null||root[name]!.Type==JTokenType.Null)continue;
             if(root[name] is not JArray items){Unsupported(root[name]!,"invalid gameplay collection");return;}
             foreach(var item in items)
             {
+                token.ThrowIfCancellationRequested();
                 if(item is not JObject){Unsupported(item,"invalid gameplay object");return;}
                 bool fakeObject=NoodleFakeData.IsFake(item,major);
                 if(fakeObject&&(name=="sliders"||name=="_sliders"||name=="burstSliders"))Unsupported(item,"fake sliders require a dedicated row-processing profile");
@@ -198,13 +210,13 @@ internal static class NoodleStaticProfile
                     {
                         // Direct opacity fields are not consumed by Noodle object data;
                         // their animated counterparts live inside animation custom data.
-                        if(!NoodleVisualEvents.Points(property.Value))Unsupported(property.Value,"invalid direct opacity metadata");
+                        if(!NoodleVisualEvents.PointsCancelable(property.Value,token))Unsupported(property.Value,"invalid direct opacity metadata");
                     }
                     else if(name!="burstSliders"&&key==(old?"_customData":"customData")&&property.Name==(old?"_animation":"animation"))
                     {
-                        bool entry=major==3&&!fakeObject&&(
-                            name=="colorNotes"&&((int?)item["c"]??0) is 0 or 1&&NoodleVisualEvents.IsNominalNoteEntryAnimation(property.Value,major)
-                            ||name=="bombNotes"&&NoodleVisualEvents.IsNominalBombEntryAnimation(property.Value,major));
+                        bool entry=!fakeObject&&(
+                            name==(old?"_notes":"colorNotes")&&((int?)item[old?"_type":"c"]??0) is 0 or 1&&NoodleVisualEvents.IsNominalNoteEntryAnimation(property.Value,major)
+                            ||major==3&&name=="bombNotes"&&NoodleVisualEvents.IsNominalBombEntryAnimation(property.Value,major));
                         if(!NoodleVisualEvents.IsGeometryNeutralAnimation(property.Value,major,wall)&&!entry)Unsupported(property.Value,"animation changes gameplay geometry or is unvalidated");
                     }
                     else if(name!="burstSliders"&&key==(old?"_customData":"customData")&&property.Name==(old?"animation":"_animation")&&NoodleVisualEvents.IsIdentityScaleAnimation(property.Value,old?3:2))continue;
@@ -235,7 +247,7 @@ internal static class NoodleStaticProfile
                     else if(wall&&key==(old?"_customData":"customData")&&(property.Name==(old?"_position":"coordinates")||property.Name==(old?"_scale":"size")||property.Name==(old?"_localRotation":"localRotation")||property.Name==(old?"_rotation":"worldRotation")))continue;
                     else if(key==(old?"_customData":"customData")&&property.Name==TrackKey(old))
                     {
-                        ValidateTrackAssignment(property.Value,staticTracks||NoodleIsolatedVisualTracks.Contains(property.Value,isolatedVisualTracks));
+                        ValidateTrackAssignmentCancelable(property.Value,staticTracks||NoodleIsolatedVisualTracks.Contains(property.Value,isolatedVisualTracks,token),token);
                         if(NoodleNominalTracks.Assigned(property.Value,nominalTracks)
                             &&(major!=3||fakeObject||!(name=="bombNotes"||name=="colorNotes"&&((int?)item["c"]??0) is 0 or 1)))
                             Unsupported(property.Value,"nominal path geometry is validated only for ordinary real notes and bombs");

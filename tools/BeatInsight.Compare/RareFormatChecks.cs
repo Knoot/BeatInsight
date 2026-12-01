@@ -15,7 +15,7 @@ static class RareFormatChecks
         JObject Arc(float head,float tail,int hx,int tx)=>new() {["_headTime"]=head,["_tailTime"]=tail,["_headLineIndex"]=hx,["_tailLineIndex"]=tx,
             ["_headLineLayer"]=0,["_tailLineLayer"]=0,["_colorType"]=0,["_headCutDirection"]=1,["_tailCutDirection"]=1};
         JObject Map(string version)=>new() {["_version"]=version,["_notes"]=new JArray(Note(2,0),Note(4,1),Note(8,3,1)),["_events"]=new JArray(),["_sliders"]=new JArray()};
-        foreach(string version in new[]{"2.0.0","2.5.0","2.6.0"})
+        foreach(string version in new[]{"1.5.0","2.0.0","2.5.0","2.6.0"})
         {
             var arc=Map(version);arc["_sliders"]=new JArray(Arc(2,4,0,1));cases.Add(("arc-"+version,arc,120));
             var joined=Map(version);joined["_sliders"]=new JArray(Arc(2,4,0,1),Arc(4,8,1,3));cases.Add(("joined-arcs-"+version,joined,120));
@@ -31,7 +31,7 @@ static class RareFormatChecks
                 new JObject {["_time"]=4,["_type"]=100,["_value"]=0,["_floatValue"]=180},
                 new JObject {["_time"]=2,["_type"]=100,["_value"]=0,["_floatValue"]=60});cases.Add(("unsorted-bpm-"+version,unsortedBpm,120));
         }
-        foreach(string version in new[]{"2.0.0","2.4.9","2.5.0","2.6.0"})
+        foreach(string version in new[]{"1.5.0","2.0.0","2.4.9","2.5.0","2.6.0"})
         foreach(int type in new[]{10,100})
         foreach(var values in new[]{(0,180f),(180,90f),(0,0f),(-1,120f)})
         {
@@ -42,6 +42,10 @@ static class RareFormatChecks
         var noVersion=Map("2.0.0");noVersion.Remove("_version");noVersion["_sliders"]=new JArray(Arc(2,4,0,1));cases.Add(("missing-version",noVersion,120));
         cases.Add(("unknown-major",Map("5.0.0"),120));
         cases.Add(("malformed-version",Map("invalid"),120));
+        foreach(string version in new[]{"1.0.0","1.4.0","1.5.1","1.6.0"})cases.Add(("unvalidated-old-version-"+version,Map(version),120));
+        var editorTempo=Map("1.5.0");editorTempo["_beatsPerMinute"]=37;editorTempo["_shuffle"]=2;editorTempo["_shufflePeriod"]=.5;
+        editorTempo["_customData"]=JObject.Parse("""{"_BPMChanges":[{"_time":0,"_BPM":240},{"_time":5,"_BPM":60}]}""");
+        cases.Add(("legacy-editor-fields",editorTempo,120));
         cases.Add(("zero-initial-bpm",Map("2.6.0"),0));
         var emptyLighting=Map("2.2.0");emptyLighting["_notes"]=new JArray();
         emptyLighting["_events"]=new JArray(new JObject {["_time"]=2,["_type"]=10,["_value"]=0,["_floatValue"]=0});cases.Add(("empty-gameplay-invalid-lighting",emptyLighting,120));
@@ -55,7 +59,7 @@ static class RareFormatChecks
                 var info=LocalMap.Info(folder);
                 float bpm=(float?)(info["_beatsPerMinute"]??info["audio"]?["bpm"])??0;
                 var json=JObject.Parse(File.ReadAllText(LocalMap.SafePath(folder,(string)request["File"]!)));
-                cases.Add(("rejected-library-"+libraryCases++,json,bpm));
+                cases.Add(("library-"+libraryCases++,json,bpm));
             }
         var results=new List<object>();int failed=0,rejected=0;
         foreach(var fixture in cases)

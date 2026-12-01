@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using Newtonsoft.Json.Linq;
 
 namespace BeatInsight.WallAlert
@@ -23,12 +24,13 @@ namespace BeatInsight.WallAlert
             int start=type>=4001?packed%1000:0;
             return ((int)(start/750f*5*1000+1334),(int)(height/1000f*5*1000+1000));
         }
-        internal static WallAnalysis Analyze(string json,float bpm)
+        internal static WallAnalysis Analyze(string json,float bpm,CancellationToken token=default)
         {
-            var root=JObject.Parse(json);bool old=root["_obstacles"]!=null;
+            var root=BeatInsight.Internal.CancellationJson.Parse(json,token);bool old=root["_obstacles"]!=null;
             var walls=new List<SquatWallData>();
             foreach(var item in (root["_obstacles"]??root["obstacles"]??new JArray()))
             {
+                token.ThrowIfCancellationRequested();
                 JToken data=item;
                 if(root["obstaclesData"] is JArray array)
                 {
@@ -44,8 +46,9 @@ namespace BeatInsight.WallAlert
                 walls.Add(new SquatWallData(beat,beat,beat+duration,x,layer,width,height));
             }
             var times=new List<string>();
-            foreach(int index in MappingSquatSchedule.Build(walls))
+            foreach(int index in MappingSquatSchedule.BuildCancelable(walls,float.NegativeInfinity,token))
             {
+                token.ThrowIfCancellationRequested();
                 var time=TimeSpan.FromSeconds(Math.Max(0,walls[index].Beat)*60/(bpm>0?bpm:120));
                 times.Add($"{(int)time.TotalMinutes:00}:{time.Seconds:00}");
             }

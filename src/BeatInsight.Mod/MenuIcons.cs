@@ -38,11 +38,15 @@ internal static class MenuIcons
         using var stream=resource==null?null:provider!.Assembly.GetManifestResourceStream(resource);
         if(stream==null)return null;
         using var bytes=new MemoryStream();stream.CopyTo(bytes);
-        // Menu construction runs on Unity's thread. The pinned BSML version's
-        // synchronous loader avoids blocking its async dispatcher on this thread.
-#pragma warning disable CS0618
-        var sprite=Utilities.LoadSpriteRaw(bytes.ToArray(),100);
-#pragma warning restore CS0618
+        // Decode on Unity's thread, without depending on removed BSML loaders.
+        var texture=new Texture2D(2,2,TextureFormat.RGBA32,false);
+        Sprite sprite;
+        try
+        {
+            if(!ImageConversion.LoadImage(texture,bytes.ToArray(),false))throw new InvalidDataException("Invalid menu icon: "+name);
+            sprite=Sprite.Create(texture,new Rect(0,0,texture.width,texture.height),new Vector2(.5f,.5f),100);
+        }
+        catch {UnityEngine.Object.Destroy(texture);throw;}
         sprites[name]=(sprite,sprite.texture);return sprite;
     }
 }

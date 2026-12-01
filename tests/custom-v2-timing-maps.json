@@ -1,0 +1,58 @@
+{
+  "maps": [
+    {
+      "Folder": "2148c (Sun In Your Eyes  - Nolanimations & Alice)",
+      "Characteristic": "Standard",
+      "Difficulty": "Easy",
+      "File": "EasyStandard.dat"
+    },
+    {
+      "Folder": "2148c (Sun In Your Eyes  - Nolanimations & Alice)",
+      "Characteristic": "Standard",
+      "Difficulty": "Normal",
+      "File": "NormalStandard.dat"
+    },
+    {
+      "Folder": "2148c (Sun In Your Eyes  - Nolanimations & Alice)",
+      "Characteristic": "Standard",
+      "Difficulty": "Hard",
+      "File": "HardStandard.dat"
+    },
+    {
+      "Folder": "2148c (Sun In Your Eyes  - Nolanimations & Alice)",
+      "Characteristic": "Standard",
+      "Difficulty": "Expert",
+      "File": "ExpertStandard.dat"
+    },
+    {
+      "Folder": "2148c (Sun In Your Eyes  - Nolanimations & Alice)",
+      "Characteristic": "Standard",
+      "Difficulty": "ExpertPlus",
+      "File": "ExpertPlusStandard.dat"
+    },
+    {
+      "Folder": "26f92 (Losing My Life - Olaf & SlimyBlob)",
+      "Characteristic": "Standard",
+      "Difficulty": "ExpertPlus",
+      "File": "ExpertPlusStandard.dat"
+    },
+    {
+      "Folder": "2b629 (Stars - Phøenix)",
+      "Characteristic": "Standard",
+      "Difficulty": "Hard",
+      "File": "HardStandard.dat"
+    },
+    {
+      "Folder": "2b629 (Stars - Phøenix)",
+      "Characteristic": "Standard",
+      "Difficulty": "Expert",
+      "File": "ExpertStandard.dat"
+    },
+    {
+      "Folder": "2b629 (Stars - Phøenix)",
+      "Characteristic": "Standard",
+      "Difficulty": "ExpertPlus",
+      "File": "ExpertPlusStandard.dat"
+    }
+  ]
+}

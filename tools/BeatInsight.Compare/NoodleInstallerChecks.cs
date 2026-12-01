@@ -13,7 +13,9 @@ static class NoodleInstallerChecks
     {
         if(!NativeFieldAccessorChecks.Enabled)throw new InvalidOperationException("Native accessor runtime required");
         foreach(var pin in new[]{("Beat Saber_Data/Managed/Tweening.dll","52FBA922F7A8DE0A448A295C413B4355A998DC3266F7E773844DFC717B070B37"),("Plugins/Heck.dll","9E5163F09E122713543FB69F89799D1121FB712820E6B4350F7A30C5D790793C"),("Plugins/NoodleExtensions.dll","FE50124E33631EED7ECB78EA1A19BB7EA64CC12974B0298DAD991672C2ABDA95"),("Beat Saber_Data/Managed/Main.dll","A276C8A50ACFAD69A3DD3A82CDE08571C3262344702B9B014C89756771B4495E"),("Beat Saber_Data/Managed/Zenject.dll","2031FF13D801ACCF409E3F4D02ADB9C61AA7A07DA8E23A8A7F996716D0E82E49")})
-            if(Comparison.HashFile(Path.Combine(gameRoot,pin.Item1))!=pin.Item2)throw new InvalidDataException("Reinspect changed player installer");
+            if(Comparison.HashFile(Path.Combine(gameRoot,pin.Item1)) is var hash&&hash!=pin.Item2&&
+                !(pin.Item1=="Plugins/Heck.dll"&&hash=="B34D376D364D0F94ED4B53147C9DEDE1E4A9FE77880EA76B2EB0BA72B2A91DE4")&&
+                !(pin.Item1=="Plugins/NoodleExtensions.dll"&&hash=="27AEA38F44F70D3E0EC4A1893E958BCC2FE3F5E4C6247FE780B331CB4C1F8B89"))throw new InvalidDataException("Reinspect changed player installer");
 
         var noodle=AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(gameRoot,"Plugins/NoodleExtensions.dll"));
         var heck=AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(gameRoot,"Plugins/Heck.dll"));
@@ -25,7 +27,9 @@ static class NoodleInstallerChecks
         var poolType=noodle.GetType("NoodleExtensions.Managers.NoodleMovementDataProvider+Pool",true)!;
         var helperType=noodle.GetType("NoodleExtensions.HarmonyPatches.SmallFixes.InitializedSpawnMovementData",true)!;
         var wrapperType=noodle.GetType("NoodleExtensions.Managers.NoodleMovementDataProvider",true)!;
-        int failed=0,checks=0,callbackSteps=0,subscriptionChecks=0;var results=new List<object>();
+        var planeAudit=NoodleProviderPlaneChecks.Audit(gameRoot);
+        var arcProviderAudit=NoodleArcProviderChecks.Audit(gameRoot);
+        int failed=0,checks=0,callbackSteps=0,subscriptionChecks=0,planeChecks=0,arcProviderChecks=0;var results=new List<object>();
         foreach(bool active in new[]{false,true})foreach(int mode in new[]{1,2})foreach(bool dynamicNjs in new[]{false,true})
         {
             var map=GameLoader.Load(gameRoot,"""{"version":"3.3.0","colorNotes":[{"b":2,"x":0,"y":0,"c":0,"d":1}]}""",120,noodleExtensions:true);
@@ -79,10 +83,21 @@ static class NoodleInstallerChecks
             var dataType=heck.GetType("Heck.Deserialize.DeserializedData",true)!;var dataCtor=dataType.GetConstructors(flags).Single();
             var data=dataCtor.Invoke(dataCtor.GetParameters().Select(p=>Activator.CreateInstance(p.ParameterType)).ToArray());Bind(dataType,data,"NoodleExtensions");
             var pool=Resolve(poolType);var helper=Resolve(helperType);
+            var arcContextType=zenject.GetType("Zenject.InjectContext",true)!;
+            var arcField=main.GetType("SliderMovement",true)!.GetField("_variableMovementDataProvider",flags)!;
+            var arcContext=Activator.CreateInstance(arcContextType,new[]{container,(object)arcField.FieldType})!;
+            arcContextType.GetProperty("ObjectType",flags)!.SetValue(arcContext,arcField.DeclaringType);
+            arcContextType.GetProperty("MemberName",flags)!.SetValue(arcContext,arcField.Name);
+            var arcProvider=containerType.GetMethods(flags).Single(m=>m.Name=="Resolve"&&!m.IsGenericMethod&&m.GetParameters().Length==1&&m.GetParameters()[0].ParameterType==arcContextType).Invoke(container,new[]{arcContext})!;
+            if(!ReferenceEquals(arcProvider,original))failed++;arcProviderChecks++;
+            arcContextType.GetProperty("ObjectType",flags)!.SetValue(arcContext,main.GetType("SliderController",true));
+            var arcControllerProvider=containerType.GetMethods(flags).Single(m=>m.Name=="Resolve"&&!m.IsGenericMethod&&m.GetParameters().Length==1&&m.GetParameters()[0].ParameterType==arcContextType).Invoke(container,new[]{arcContext})!;
+            if(!ReferenceEquals(arcControllerProvider,original))failed++;arcProviderChecks++;
             var inactive=Field(poolType,"_inactiveItems").GetValue(pool)!;int Inactive()=>(int)inactive.GetType().GetProperty("Count")!.GetValue(inactive)!;
             if(!ReferenceEquals(pool,Resolve(poolType))||!ReferenceEquals(helper,Resolve(helperType))||Inactive()!=40)failed++;checks++;
             if(!ReferenceEquals(Field(helperType,"<MovementData>k__BackingField").GetValue(helper),movement))failed++;checks++;
             float half=(float)originalType.GetProperty("halfJumpDuration",flags)!.GetValue(original)!;
+            planeChecks+=NoodleProviderPlaneChecks.HeadControls(original);
             float expectedHalf=mode==1?.5f:.75f;
             if(Math.Abs(half-expectedHalf)>1e-5||(float)originalType.GetProperty("noteJumpSpeed",flags)!.GetValue(original)! !=20f
                 ||(int)movement.GetType().GetProperty("noteLinesCount",flags)!.GetValue(movement)! !=4)failed++;checks++;
@@ -96,13 +111,15 @@ static class NoodleInstallerChecks
             foreach(float time in dynamicNjs?new[]{0f,.25f,.5f,.75f,1f,1.25f,1.5f,1.75f,2f,2.25f,2.5f,2.75f,3f,4f,4.01f}:new[]{0f,.1f,1f})
             {
                 callbacksType.GetMethod("ManualUpdate",flags)!.Invoke(callbacks,new object[]{time});
+                planeChecks+=NoodleProviderPlaneChecks.Check(original);
                 float expectedSpeed=!dynamicNjs?20:time<=1?20+10*time:time<=2?30-15*(time-1):time<=3?15+5*(time-2):time<=4?20:25;
                 float expectedCurrentHalf=mode==1?.5f/Math.Min(expectedSpeed/20,1):.75f;
+                if(Math.Abs((float)originalType.GetProperty("jumpDuration",flags)!.GetValue(arcProvider)!-2*expectedCurrentHalf)>1e-5)failed++;arcProviderChecks++;
                 if(Math.Abs((float)originalType.GetProperty("noteJumpSpeed",flags)!.GetValue(original)!-expectedSpeed)>1e-5
                     ||Math.Abs((float)originalType.GetProperty("halfJumpDuration",flags)!.GetValue(original)!-expectedCurrentHalf)>1e-5)failed++;
                 callbackSteps++;
             }
-            results.Add(new{active,mode,dynamicNjs,installed,initialSize=40,halfJumpDuration=half,activeAfter=0,inactiveAfter=Inactive(),poolStress});
+            results.Add(new{active,mode,dynamicNjs,installed,initialSize=40,halfJumpDuration=half,activeAfter=0,inactiveAfter=Inactive(),arcProvider=arcProvider.GetType().FullName,poolStress});
             }
             finally
             {
@@ -113,6 +130,6 @@ static class NoodleInstallerChecks
                 {if(Subscribers(map,map.GetType(),mapEvents[i])!=subscribersBefore[i])failed++;subscriptionChecks++;}
             }
         }
-        return new{cases=8,checks,failed,callbackSteps,subscriptionChecks,results,scope="Actual full NoodlePlayerInstaller.InstallBindings including Active gate and real BindMemoryPool WithInitialSize(40); installer DI construction, actual InitializedSpawnMovementData constructor/Init and selected pool/provider resolution. Controlled InitData, zero-height/player and spawn-controller receivers; real BeatmapCallbacksController and VariableMovementDataProvider constructors, managed callback steps and Dispose subscription cleanup; other lazy affinity bindings not instantiated, no ResolveRoots/Unity lifecycle/scene execution."};
+        return new{cases=8,checks,failed,callbackSteps,subscriptionChecks,planeAudit,planeChecks,arcProviderAudit,arcProviderChecks,results,scope="Actual full NoodlePlayerInstaller.InstallBindings including Active gate and real BindMemoryPool WithInitialSize(40); installer DI construction, actual InitializedSpawnMovementData constructor/Init and selected pool/provider resolution. Controlled InitData, zero-height/player and spawn-controller receivers; real BeatmapCallbacksController and VariableMovementDataProvider constructors, managed callback steps and Dispose subscription cleanup. SliderMovement field resolved with a genuine InjectContext to the supplied shared provider; other lazy affinity bindings not instantiated, no ResolveRoots/Unity lifecycle/scene execution."};
     }
 }

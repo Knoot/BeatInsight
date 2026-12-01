@@ -11,8 +11,11 @@ static class NoodleArcOpacityChecks
     public static object Run(string gameRoot,string[]? kinds=null,string[]? variants=null)
     {
         foreach(var pinned in new[]{("NoodleExtensions","FE50124E33631EED7ECB78EA1A19BB7EA64CC12974B0298DAD991672C2ABDA95"),("Heck","9E5163F09E122713543FB69F89799D1121FB712820E6B4350F7A30C5D790793C"),("CustomJSONData","4F9F8EFD8012159D8995B6D936E3C21B6AA6A35E319686FA3E9B04C2B6331F7C")})
-            if(Comparison.HashFile(Path.Combine(gameRoot,"Plugins",pinned.Item1+".dll"))!=pinned.Item2)
+            if(Comparison.HashFile(Path.Combine(gameRoot,"Plugins",pinned.Item1+".dll")) is var hash&&hash!=pinned.Item2&&
+                !(pinned.Item1=="NoodleExtensions"&&hash=="27AEA38F44F70D3E0EC4A1893E958BCC2FE3F5E4C6247FE780B331CB4C1F8B89")&&
+                !(pinned.Item1=="Heck"&&hash=="B34D376D364D0F94ED4B53147C9DEDE1E4A9FE77880EA76B2EB0BA72B2A91DE4"))
                 throw new InvalidDataException("Reinspect changed arc opacity consumer: "+pinned.Item1);
+        var profile=Comparison.HashFile(Path.Combine(gameRoot,"Plugins/Heck.dll"))=="B34D376D364D0F94ED4B53147C9DEDE1E4A9FE77880EA76B2EB0BA72B2A91DE4"?NoodleEasingProfile.Normalized:NoodleEasingProfile.Classic;
         const BindingFlags flags=BindingFlags.Instance|BindingFlags.Public|BindingFlags.NonPublic;
         var game=GameLoader.Load(gameRoot,"""{"version":"3.3.0","colorNotes":[],"sliders":[{"b":1,"x":0,"y":0,"c":0,"d":1,"tb":2,"tx":1,"ty":0,"tc":1}]}""",120,noodleExtensions:true);
         var slider=OracleBridge.GetItems(game).OfType<SliderData>().Single();
@@ -91,7 +94,7 @@ static class NoodleArcOpacityChecks
                 if(eased)
                 {
                     NoodleVectorCurve.TryRead(new JArray(new JArray(.5f,0,0,0,"easeInQuad"),new JArray(1,0,0,1,easing)),out var curve);
-                    expected=curve!.At(time).X;
+                    expected=curve!.At(time,profile).X;
                 }
                 bool offsets=args[3]==null&&args[4]==null&&args[6]==null;
                 if(scale)

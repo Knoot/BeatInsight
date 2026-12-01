@@ -1,0 +1,16 @@
+{
+  "maps": [
+    {
+      "Folder": "3fc5f (Sacred Play Secret Place - Qiurou&Tuc_)",
+      "Characteristic": "Standard",
+      "Difficulty": "Expert",
+      "File": "ExpertStandard.dat"
+    },
+    {
+      "Folder": "3fc5f (Sacred Play Secret Place - Qiurou&Tuc_)",
+      "Characteristic": "Standard",
+      "Difficulty": "ExpertPlus",
+      "File": "ExpertPlusStandard.dat"
+    }
+  ]
+}

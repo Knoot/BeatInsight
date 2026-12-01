@@ -25,8 +25,9 @@ public static class MappingNativeRuntime
             }
             return null;
         };
-        Load("BeatmapCore","22AFA4502CBBF85A4265F20A91E983AAD45ADEC3B3A9D45C4AB4C406D5DA02D1");
-        Load("DataModels","B95112A1A581F52070195B419600591C98ADFB5E225DCB49C819F69B61C703B8");
+        bool modern=BeatInsight.Formats.LocalMap.GameVersion=="1.44.1";
+        Load("BeatmapCore",modern?"E90E0202E4E824B05BC6FCE18D027C76906FD37278F1772646E49698C7260D03":"22AFA4502CBBF85A4265F20A91E983AAD45ADEC3B3A9D45C4AB4C406D5DA02D1");
+        Load("DataModels",modern?"7705D53DA0F668920A69AB6827CBE9A5F739C0470BBF0538199A1FD396DB72EF":"B95112A1A581F52070195B419600591C98ADFB5E225DCB49C819F69B61C703B8");
         if(copyMirrorProbe)
         {
             using var module=ModuleDefinition.ReadModule(Path.Combine(gameRoot,"Plugins/CustomJSONData.dll"));

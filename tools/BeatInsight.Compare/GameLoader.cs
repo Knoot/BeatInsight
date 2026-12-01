@@ -59,6 +59,9 @@ static class GameLoader
         foreach(string field in new[]{"lightColorEventBoxGroups","lightRotationEventBoxGroups","lightTranslationEventBoxGroups","vfxEventBoxGroups"})
             if(root[field]!=null)root[field]=new JArray();
         string version = ((string?)(root["version"] ?? root["_version"]) ?? "2").Split('.')[0];
+        // The installed route sends pre-v3 data through this native loader.
+        // Admit only the separately checked canonical 1.5.0 vanilla header.
+        if(version=="1"&&root["version"]==null&&(string?)root["_version"]=="1.5.0"&&!mappingExtensions&&!noodleExtensions)version="2";
         string ns = version switch { "2" => "BeatmapSaveDataVersion2_6_0AndEarlier", "3" => "BeatmapSaveDataVersion3", "4" => "BeatmapSaveDataVersion4", _ => throw new NotSupportedException("Unsupported map version") };
         string loaderNs = ns.Replace("SaveData", "DataLoader");
         var loader = asm.GetType(loaderNs + ".BeatmapDataLoader", true)!;

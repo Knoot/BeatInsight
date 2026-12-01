@@ -60,7 +60,7 @@ static class NoodleLookChecks
     public static object Run(string gameRoot)
     {
         string path=Path.Combine(gameRoot,"Plugins/NoodleExtensions.dll");
-        if(Comparison.HashFile(path)!="FE50124E33631EED7ECB78EA1A19BB7EA64CC12974B0298DAD991672C2ABDA95")throw new InvalidDataException("Reinspect changed note look handler");
+        if(Comparison.HashFile(path) is not ("FE50124E33631EED7ECB78EA1A19BB7EA64CC12974B0298DAD991672C2ABDA95" or "27AEA38F44F70D3E0EC4A1893E958BCC2FE3F5E4C6247FE780B331CB4C1F8B89"))throw new InvalidDataException("Reinspect changed note look handler");
         using var module=ModuleDefinition.ReadModule(path);
         var method=module.Types.Single(t=>t.Name=="NoteJumpNoodlifier").Methods.Single(m=>m.Name=="DoNoteLook");
         string mainPath=Path.Combine(gameRoot,"Beat Saber_Data/Managed/Main.dll");

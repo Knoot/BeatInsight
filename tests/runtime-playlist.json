@@ -1,0 +1,41 @@
+{
+  "playlistTitle": "BeatInsight",
+  "instructions": "Текущие игровые проверки BeatInsight. Включить Diagnostic logging в настройках мода. После проверки сообщить карту/сложность и замеченные проблемы; логи анализирует разработчик. Полное прохождение не требуется, если ниже не указано иначе.",
+  "tasks": [
+    {
+      "id": "game-1441-smoke",
+      "gameVersion": "1.44.1",
+      "key": "10636",
+      "hash": "702C03704023DB107E6AB07CDD9B07CC5AF0B705",
+      "songName": "Small Shock",
+      "levelAuthorName": "Chief Queef",
+      "characteristic": "Standard",
+      "difficulty": "Easy",
+      "instructions": "Только Beat Saber 1.44.1, после установки BeatInsight-1.44.1.zip. Включить Diagnostic logging. Сначала выбрать Standard / Easy в меню: проверить строку показателей, иконки, первые кубы и полосу; изменить выбранную цветовую схему/override и убедиться, что цвета кубов обновились. Затем запустить с No Fail, пропустить первые два куба, поставить на паузу и продолжить, выполнить Restart, проиграть ещё 3–5 секунд и выйти. Без Practice и перемотки; полное прохождение не нужно. Нужны строка Verified Beat Saber 1.44.1; analysis profile 112, начало/повторное начало попытки, корректные attach/detach и отсутствие ошибок Harmony/UI. Отдельно сообщить о цветах/размещении. Эта проверка не закрывает прежние задачи другой версии игры.",
+      "state": "ready"
+    },
+    {
+      "id": "small-note-native-scale",
+      "gameVersion": "1.40.8",
+      "key": "10636",
+      "hash": "702C03704023DB107E6AB07CDD9B07CC5AF0B705",
+      "songName": "Small Shock",
+      "levelAuthorName": "Chief Queef",
+      "characteristic": "Standard",
+      "difficulty": "Easy",
+      "instructions": "Новая диагностика активных коллайдеров. После установки новой сборки включить Diagnostic logging, запустить Standard / Easy с начала с No Fail. Намеренно НЕ разрезать первые два куба. Через 1–2 секунды после второго выйти (примерно 7–8 секунд музыки); полное прохождение не нужно. Без Practice и перемотки. Нужны note.pose reason=before-missed-marker: enabled/active/canBeCut, root/visual scale и bounds. Ранний scale=0.1 и component inventory уже получены; теперь проверяем активный collider. Если новые снимки или enabled bounds отсутствуют, проверка остаётся открытой.",
+      "state": "ready"
+    },
+    {
+      "id": "chroma-v2-runtime-registration",
+      "gameVersion": "1.40.8",
+      "key": "321a2",
+      "hash": "192BE74672F0856E3C060537CEF6313493884E9E",
+      "songName": "influx",
+      "levelAuthorName": "Phøenix",
+      "characteristic": "Standard",
+      "difficulty": "Hard",
+      "instructions": "Новая диагностика регистрации Chroma/Heck. Включить Diagnostic logging ДО выбора Standard / Hard, запустить с начала, дождаться 3–5 секунд музыки и выйти. No Fail допустим; без Practice и перемотки. Пауза и полное прохождение не нужны. Нужны hook.installed для DeserializeBeatmapData и deserializer.snapshot before/after: module Enabled, transformed/untransformed environment/fog counts, output registry probes с levelId influx. Это новая проверка, прежние старт/pause данные уже получены. Отсутствие snapshot не считать подтверждением корректной регистрации."
+    }
+  ]
+}

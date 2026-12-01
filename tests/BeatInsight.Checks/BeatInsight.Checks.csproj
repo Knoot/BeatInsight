@@ -2,5 +2,6 @@
   <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>
   <ItemGroup>
     <Compile Include="../../tools/LocalArtifacts.cs" Link="LocalArtifacts.cs" />
+    <Compile Include="../../tools/AnalysisResourceFixtures.cs" Link="AnalysisResourceFixtures.cs" />
     <EmbeddedResource Include="../../tests/fixtures/isolated-visual-track.json" LogicalName="BeatInsight.IsolatedVisualTrack.json" /><ProjectReference Include="../../src/BeatInsight.Core/BeatInsight.Core.csproj" /><ProjectReference Include="../../src/BeatInsight.Formats/BeatInsight.Formats.csproj" /></ItemGroup>
 </Project>

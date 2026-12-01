@@ -1,0 +1,16 @@
+{
+  "maps": [
+    {
+      "Folder": "3931b (Summertime Friends - CoolingCloset)",
+      "File": "ExpertPlusStandard.dat",
+      "Characteristic": "Standard",
+      "Difficulty": "ExpertPlus"
+    },
+    {
+      "Difficulty": "Easy",
+      "File": "EasyStandard.dat",
+      "Characteristic": "Standard",
+      "Folder": "10636 (Small Shock - Chief Queef)"
+    }
+  ]
+}

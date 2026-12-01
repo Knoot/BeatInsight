@@ -14,7 +14,7 @@ static class NoodleMetadataChecks
         foreach(var entry in new[]{("NoodleExtensions","FE50124E33631EED7ECB78EA1A19BB7EA64CC12974B0298DAD991672C2ABDA95"),("Heck","9E5163F09E122713543FB69F89799D1121FB712820E6B4350F7A30C5D790793C"),("CustomJSONData","4F9F8EFD8012159D8995B6D936E3C21B6AA6A35E319686FA3E9B04C2B6331F7C")})
         {
             string path=Path.Combine(gameRoot,"Plugins",entry.Item1+".dll");
-            if(Comparison.HashFile(path)!=entry.Item2)throw new InvalidDataException("Reinspect changed metadata consumer: "+entry.Item1);
+            if(Comparison.HashFile(path) is var hash&&hash!=entry.Item2&&!(entry.Item1=="NoodleExtensions"&&hash=="27AEA38F44F70D3E0EC4A1893E958BCC2FE3F5E4C6247FE780B331CB4C1F8B89")&&!(entry.Item1=="Heck"&&hash=="B34D376D364D0F94ED4B53147C9DEDE1E4A9FE77880EA76B2EB0BA72B2A91DE4"))throw new InvalidDataException("Reinspect changed metadata consumer: "+entry.Item1);
             using var module=ModuleDefinition.ReadModule(path);
             IEnumerable<TypeDefinition> All(TypeDefinition t)=>new[]{t}.Concat(t.NestedTypes.SelectMany(All));
             var types=module.Types.SelectMany(All).ToArray();
@@ -22,7 +22,7 @@ static class NoodleMetadataChecks
             {
                 int uses=types.SelectMany(t=>t.Fields).Count(f=>f.HasConstant&&f.Constant is string s&&s.Contains(field,StringComparison.Ordinal))
                     +types.SelectMany(t=>t.Methods).Where(m=>m.HasBody).SelectMany(m=>m.Body.Instructions).Count(i=>i.OpCode==OpCodes.Ldstr&&i.Operand is string s&&s.Contains(field,StringComparison.Ordinal));
-                if(uses!=0)failed++;audits.Add(new {assembly=entry.Item1,field,sha256=entry.Item2,literalUses=uses});
+                if(uses!=0)failed++;audits.Add(new {assembly=entry.Item1,field,sha256=Comparison.HashFile(path),literalUses=uses});
             }
         }
         var loaded=GameLoader.Load(gameRoot,"""{"version":"3.3.0","colorNotes":[],"obstacles":[],"sliders":[{"b":1,"x":0,"y":0,"c":0,"d":1,"tb":2,"tx":1,"ty":0,"tc":1}]}""",120,noodleExtensions:true);
@@ -32,7 +32,9 @@ static class NoodleMetadataChecks
         var metadataType=custom.GetType("CustomJSONData.CustomBeatmap.CustomData",true)!;
         var factory=custom.GetType("CustomJSONData.CustomBeatmap.CustomNoteData",true)!.GetMethod("CreateCustomBasicNoteData")!;
         var noodle=AssemblyLoadContext.Default.Assemblies.Single(a=>a.GetName().Name=="NoodleExtensions");
-        var shared=AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(gameRoot,"Plugins/Heck.dll")).GetType("Heck.HeckController",true)!;
+        var heck=AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(gameRoot,"Plugins/Heck.dll"));
+        using var logger=new NativePluginLogSession(noodle,heck);
+        var shared=heck.GetType("Heck.HeckController",true)!;
         foreach(var key in new[]{("SCALE","scale"),("V2_SCALE","_scale"),("TRACK","track"),("V2_TRACK","_track")})
             if((string?)shared.GetField(key.Item1,BindingFlags.Static|BindingFlags.Public|BindingFlags.NonPublic)!.GetRawConstantValue()!=key.Item2)throw new InvalidDataException("Reinspect changed scale metadata key");
         var results=new List<object>();

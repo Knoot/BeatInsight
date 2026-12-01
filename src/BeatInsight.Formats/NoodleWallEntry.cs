@@ -44,6 +44,15 @@ internal static class NoodleWallEntry
                 var movement=WallJumpMovement.Resolve(player,bpm,speed,mapOffset,objectSpeed,objectOffset);
                 float start=beat/bpm*60,duration=(beat+beats)/bpm*60-start;
                 if(float.IsNaN(duration)||float.IsInfinity(duration)||duration<=0)continue;
+                if(player.Policy==1&&(objectSpeed.HasValue||objectOffset.HasValue))
+                {
+                    // Updated providers treat object overrides as beat offsets
+                    // even under fixed-time player settings. Both contact clocks
+                    // must be neutral before modifying the working animation.
+                    var alternate=WallJumpMovement.Resolve(new JumpSettingsSnapshot(0,0,.5f,true),
+                        bpm,speed,player.FixedHalfJumpSeconds,objectSpeed,objectOffset);
+                    if(!TryProject((JObject)custom.DeepClone(),start,duration,alternate))continue;
+                }
                 if(TryProject(custom,start,duration,movement))projected=true;
             }
             catch(NotSupportedException){/* Keep the original unsupported animation. */}

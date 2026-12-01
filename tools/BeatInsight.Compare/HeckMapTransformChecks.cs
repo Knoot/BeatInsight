@@ -31,8 +31,7 @@ static class HeckMapTransformChecks
                 int structural=(int)evidence["structuralFailed"]!+(int)JObject.FromObject(reload)["failed"]!;
                 if(ReferenceEquals(source,copy))structural++;
                 for(int i=0;i<originals.Length;i++)if(!JToken.DeepEquals(before[i],Metadata(originals[i])))structural++;
-                var errors=evidence["errors"]!.Values<string>().ToArray();
-                bool unknownTrack=originals.Length==0&&errors.Length==2&&errors[1]!.Contains("Could not find track [missing]",StringComparison.Ordinal);
+                bool unknownTrack=originals.Length==0&&HeckMapChecks.IsMissingTrackRejection(evidence);
                 bool boundary=(bool)evidence["onlyQuaternionFailures"]!&&(int)evidence["unityQuaternionFailures"]! >0;
                 bool pass=structural==0&&((int)evidence["failed"]! ==0||unknownTrack||boundary);
                 if(!pass)failed++;

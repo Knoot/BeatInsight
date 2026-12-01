@@ -1,0 +1,28 @@
+{
+  "maps": [
+    {
+      "Characteristic": "Standard",
+      "Folder": "36758 (Hymn for the Weekend - RateGyro)",
+      "File": "HardStandard.dat",
+      "Difficulty": "Hard"
+    },
+    {
+      "Characteristic": "Standard",
+      "Folder": "36758 (Hymn for the Weekend - RateGyro)",
+      "File": "ExpertPlusStandard.dat",
+      "Difficulty": "ExpertPlus"
+    },
+    {
+      "Characteristic": "Lawless",
+      "Folder": "36758 (Hymn for the Weekend - RateGyro)",
+      "File": "ExpertLawless.dat",
+      "Difficulty": "Expert"
+    },
+    {
+      "Characteristic": "Lawless",
+      "Folder": "36758 (Hymn for the Weekend - RateGyro)",
+      "File": "ExpertPlusLawless.dat",
+      "Difficulty": "ExpertPlus"
+    }
+  ]
+}

@@ -6,4 +6,5 @@
   <ItemGroup>
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
   </ItemGroup>
+  <ItemGroup><Compile Include="../Shared/CancellationJson.cs" Link="Shared/CancellationJson.cs" /></ItemGroup>
 </Project>

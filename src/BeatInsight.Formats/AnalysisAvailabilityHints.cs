@@ -17,6 +17,7 @@ public static class AnalysisAvailabilityHints
         if(Has("named tracks need"))return "The gameplay effects of this map's tracks are not verified yet.";
         if(Has("animation changes gameplay geometry"))return "This map's object animation is not supported yet.";
         if(Has("Negative Noodle wall duration"))return "Negative-duration walls are not supported yet.";
+        if(Has("Negative Noodle wall dimensions"))return "Walls with negative dimensions are not supported yet.";
         if(Has("Invalid Noodle wall interval"))return "The map contains an invalid wall interval.";
         if(Has("Wall length exceeds"))return "A wall extends beyond the verified timing range.";
         if(Has("extended base coordinates"))return "These wall coordinates or dimensions are not supported yet.";

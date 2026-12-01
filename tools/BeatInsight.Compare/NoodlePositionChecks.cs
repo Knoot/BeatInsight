@@ -14,7 +14,10 @@ static class NoodlePositionChecks
         foreach(var pin in new[]{("NoodleExtensions","FE50124E33631EED7ECB78EA1A19BB7EA64CC12974B0298DAD991672C2ABDA95"),
             ("Heck","9E5163F09E122713543FB69F89799D1121FB712820E6B4350F7A30C5D790793C"),
             ("CustomJSONData","4F9F8EFD8012159D8995B6D936E3C21B6AA6A35E319686FA3E9B04C2B6331F7C")})
-            if(Comparison.HashFile(Path.Combine(gameRoot,"Plugins",pin.Item1+".dll"))!=pin.Item2)throw new InvalidDataException("Reinspect changed position consumer: "+pin.Item1);
+            if(Comparison.HashFile(Path.Combine(gameRoot,"Plugins",pin.Item1+".dll")) is var hash&&hash!=pin.Item2&&
+                !(pin.Item1=="NoodleExtensions"&&hash=="27AEA38F44F70D3E0EC4A1893E958BCC2FE3F5E4C6247FE780B331CB4C1F8B89")&&
+                !(pin.Item1=="Heck"&&hash=="B34D376D364D0F94ED4B53147C9DEDE1E4A9FE77880EA76B2EB0BA72B2A91DE4"))throw new InvalidDataException("Reinspect changed position consumer: "+pin.Item1);
+        var easingProfile=Comparison.HashFile(Path.Combine(gameRoot,"Plugins/Heck.dll"))=="B34D376D364D0F94ED4B53147C9DEDE1E4A9FE77880EA76B2EB0BA72B2A91DE4"?NoodleEasingProfile.Normalized:NoodleEasingProfile.Classic;
         GameLoader.Load(gameRoot,"""{"version":"3.3.0","colorNotes":[],"obstacles":[]}""",120,noodleExtensions:true);
         const BindingFlags flags=BindingFlags.Instance|BindingFlags.Public|BindingFlags.NonPublic;
         var custom=AssemblyLoadContext.Default.Assemblies.Single(a=>a.GetName().Name=="CustomJSONData");
@@ -26,7 +29,10 @@ static class NoodlePositionChecks
         var curves=new List<(string Name,JArray Points)>{("zero",JArray.Parse("[0,0,0]")),("zero-frames",JArray.Parse("[[0,0,0,0],[0,0,0,1]]")),
             ("entry-y",JArray.Parse("[[0,0.8,0,0],[0,0,0,0.4]]")),("entry-xyz",JArray.Parse("[[1,2,-3,0],[0,0,0,0.25]]")),
             ("late",JArray.Parse("[[0,1,0,0],[0,0,0,0.75]]")),("constant",JArray.Parse("[1,2,3]")),
-            ("linear",JArray.Parse("[[1,2,3,0],[3,4,5,1]]")),("multi",JArray.Parse("[[1,0,0,0],[0,1,0,0.2],[0,0,0,0.4]]"))};
+            ("linear",JArray.Parse("[[1,2,3,0],[3,4,5,1]]")),("multi",JArray.Parse("[[1,0,0,0],[0,1,0,0.2],[0,0,0,0.4]]")),
+            ("negative-entry",JArray.Parse("[[-20,30,40,-0.99],[0,0,0,0.3]]")),
+            ("negative-only",JArray.Parse("[[1,2,3,-1],[0,0,0,-0.1]]")),
+            ("negative-multi",JArray.Parse("[[1,2,3,-1],[3,4,5,-0.99],[0,0,0,0.3]]"))};
         var easings=new List<string>{"easeLinear"};
         foreach(string family in new[]{"Quad","Cubic","Quart","Quint","Sine","Circ","Expo","Bounce"})
             foreach(string mode in new[]{"In","Out","InOut"})easings.Add("ease"+mode+family);
@@ -34,6 +40,7 @@ static class NoodlePositionChecks
         {
             curves.Add((easing,new JArray(new JArray(1,2,-3,0),new JArray(3,4,5,1,easing))));
             curves.Add((easing+"-entry",new JArray(new JArray(1,2,-3,0),new JArray(0,0,0,.4f,easing))));
+            curves.Add((easing+"-negative-entry",new JArray(new JArray(1,2,-3,-.99f),new JArray(0,0,0,.3f,easing))));
         }
         curves.Add(("destination-easing",JArray.Parse("[[1,2,-3,0,\"easeInQuad\"],[3,4,5,1,\"easeOutCubic\"]]")));
         object ConvertPoint(JToken token)=>token is JArray array?array.Select(ConvertPoint).ToList():token.Type==JTokenType.String?(object)token.Value<string>()!:(float)token;
@@ -66,11 +73,11 @@ static class NoodlePositionChecks
             definitions["curve"]=ConvertPoint(points);definitions["Curve"]=ConvertPoint(new JArray(9,9,9));
             var parsed=ctor.Invoke(new object[]{item,metadata,120f,definitions,Activator.CreateInstance(parameters[4].ParameterType)!,major==2,false});
             var objectAnimation=baseType.GetProperty("AnimationObject",flags)!.GetValue(parsed);
-            foreach(bool mirror in new[]{false,true})foreach(float time in new[]{-1f,0f,.1f,.2f,.25f,.4f,.49f,.5f,1f,2f})
+            foreach(bool mirror in new[]{false,true})foreach(float time in new[]{-2f,-1f,MathF.BitDecrement(-.99f),-.99f,MathF.BitIncrement(-.99f),-.5f,-.1f,0f,.1f,.2f,.25f,MathF.BitDecrement(.3f),.3f,MathF.BitIncrement(.3f),.4f,.49f,.5f,1f,2f})
             {
                 cases++;var helper=Activator.CreateInstance(helperType,flags,null,new object[]{mirror},null)!;
                 object?[] args=new object?[getOffset.GetParameters().Length];args[0]=objectAnimation;args[2]=time;getOffset.Invoke(helper,args);
-                var vector=args[3];var expected=own!.At(time);
+                var vector=args[3];var expected=own!.At(time,easingProfile);
                 float Read(string axis)=>(float)vector!.GetType().GetField(axis)!.GetValue(vector)!;
                 bool pass=vector!=null&&Math.Abs(Read("x")-(mirror?-expected.X:expected.X)*.6f)<1e-5
                     &&Math.Abs(Read("y")-expected.Y*.6f)<1e-5&&Math.Abs(Read("z")-expected.Z*.6f)<1e-5&&args.Skip(4).All(v=>v==null);
@@ -84,7 +91,7 @@ static class NoodlePositionChecks
         if(!codes.SequenceEqual(new[]{Mono.Cecil.Cil.Code.Ldarg_2,Mono.Cecil.Cil.Code.Callvirt,Mono.Cecil.Cil.Code.Ldloc_S,Mono.Cecil.Cil.Code.Ldc_R4,
             Mono.Cecil.Cil.Code.Mul,Mono.Cecil.Cil.Code.Sub,Mono.Cecil.Cil.Code.Sub,Mono.Cecil.Cil.Code.Ldloc_S,Mono.Cecil.Cil.Code.Div})
             ||(float)clock.Next.Next.Next.Next.Operand!=.5f)throw new InvalidDataException("Normalized note-time expression changed");
-        return new{schemaVersion=1,profileVersion=BeatInsight.Formats.LocalMap.AnalysisProfileVersion,cases,failed,easingCount=easings.Count,normalizedNoteTime=.5f,results,gameStarted=false,referenceUsed=false,
+        return new{schemaVersion=1,easingProfile=easingProfile.ToString(),profileVersion=BeatInsight.Formats.LocalMap.AnalysisProfileVersion,cases,failed,easingCount=easings.Count,normalizedNoteTime=.5f,results,gameStarted=false,referenceUsed=false,
             scope="installed constructors, case-sensitive named point lookup, vector interpolation and AnimationHelper against independent vector/easing evaluation in both handedness modes; destination-frame easing and normalized clock IL audited; Unity lifecycle and physical pose not executed"};
     }
 }

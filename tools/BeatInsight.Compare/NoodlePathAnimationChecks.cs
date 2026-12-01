@@ -13,14 +13,14 @@ static class NoodlePathAnimationChecks
 {
     sealed class Model
     {
-        public NoodleVectorCurve? Current,Previous;public float Time;
+        public NoodleEasingProfile Profile;public NoodleVectorCurve? Current,Previous;public float Time;
         public void Init(NoodleVectorCurve? next){Previous=Current;Current=next;Time=0;}
         public void Finish()=>Previous=null;
         public NoodleVectorCurve.Value? At(float local)
         {
             if(Current==null)return null;
-            var b=Current.At(local);if(Previous==null)return b;
-            var a=Previous.At(local);return new(a.X+(b.X-a.X)*Time,a.Y+(b.Y-a.Y)*Time,a.Z+(b.Z-a.Z)*Time);
+            var b=Current.At(local,Profile);if(Previous==null)return b;
+            var a=Previous.At(local,Profile);return new(a.X+(b.X-a.X)*Time,a.Y+(b.Y-a.Y)*Time,a.Z+(b.Z-a.Z)*Time);
         }
     }
     public static object Run(string gameRoot)
@@ -28,7 +28,10 @@ static class NoodlePathAnimationChecks
         foreach(var pin in new[]{("Plugins/Heck.dll","9E5163F09E122713543FB69F89799D1121FB712820E6B4350F7A30C5D790793C"),
             ("Plugins/NoodleExtensions.dll","FE50124E33631EED7ECB78EA1A19BB7EA64CC12974B0298DAD991672C2ABDA95"),
             ("Beat Saber_Data/Managed/Main.dll","A276C8A50ACFAD69A3DD3A82CDE08571C3262344702B9B014C89756771B4495E")})
-            if(Comparison.HashFile(Path.Combine(gameRoot,pin.Item1))!=pin.Item2)throw new InvalidDataException("Reinspect changed path animation provider");
+            if(Comparison.HashFile(Path.Combine(gameRoot,pin.Item1)) is var hash&&hash!=pin.Item2&&
+                !(pin.Item1=="Plugins/Heck.dll"&&hash=="B34D376D364D0F94ED4B53147C9DEDE1E4A9FE77880EA76B2EB0BA72B2A91DE4")&&
+                !(pin.Item1=="Plugins/NoodleExtensions.dll"&&hash=="27AEA38F44F70D3E0EC4A1893E958BCC2FE3F5E4C6247FE780B331CB4C1F8B89"))throw new InvalidDataException("Reinspect changed path animation provider");
+        var profile=Comparison.HashFile(Path.Combine(gameRoot,"Plugins/Heck.dll"))=="B34D376D364D0F94ED4B53147C9DEDE1E4A9FE77880EA76B2EB0BA72B2A91DE4"?NoodleEasingProfile.Normalized:NoodleEasingProfile.Classic;
         const BindingFlags flags=BindingFlags.Instance|BindingFlags.Public|BindingFlags.NonPublic;
         var heck=AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(gameRoot,"Plugins/Heck.dll"));
         var noodle=AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(gameRoot,"Plugins/NoodleExtensions.dll"));
@@ -85,7 +88,7 @@ static class NoodlePathAnimationChecks
             var interpolation=pathType.GetProperty("Interpolation",flags)!.GetValue(property)!;
             var type=interpolation.GetType();var init=type.GetMethod("Init",flags)!;var finish=type.GetMethod("Finish",flags)!;
             var interpolate=type.GetMethod("Interpolate",flags)!;var timeProperty=type.GetProperty("Time",flags)!;
-            var model=new Model();
+            var model=new Model {Profile=profile};
             if(!initial){init.Invoke(interpolation,new[]{nativeA});finish.Invoke(interpolation,null);model.Init(ownA);model.Finish();}
             init.Invoke(interpolation,new[]{nativeB});model.Init(ownB);
             var track=Activator.CreateInstance(trackType,true)!;
@@ -103,12 +106,12 @@ static class NoodlePathAnimationChecks
             {
                 float time=start+fraction*duration;songTime.SetValue(callbacks,time);
                 animated.MoveNext();
-                var animatedExpected=ownC!.At(easing!.At(Math.Min((time-start)/duration,1)).X);
+                var animatedExpected=ownC!.At(easing!.At(Math.Min((time-start)/duration,1),profile).X);
                 bool running=iterator.MoveNext();bool expectedRunning=!done&&!reachedEnd;
                 if(!done)
                 {
                     if(reachedEnd){model.Finish();done=true;}
-                    else {float elapsed=time-start;model.Time=easing!.At(Math.Min(elapsed/duration,1)).X;reachedEnd=elapsed>=duration;}
+                    else {float elapsed=time-start;model.Time=easing!.At(Math.Min(elapsed/duration,1),profile).X;reachedEnd=elapsed>=duration;}
                 }
                 casePass&=running==expectedRunning&&Math.Abs((float)timeProperty.GetValue(interpolation)!-model.Time)<1e-5;
                 foreach(float local in new[]{-1f,0f,.125f,.375f,.5f,1f,2f})
@@ -171,7 +174,7 @@ static class NoodlePathAnimationChecks
             bool pass=actual.x==(mirror?-end:end)&&actual.y==end&&actual.z==end;
             cases++;neutralSamples++;if(!pass)failed++;
         }
-        return new{schemaVersion=1,cases,scalarPathCases,samples,compositions,interruptions,neutralSamples,failed,failures,gameStarted=false,referenceUsed=false,
+        return new{schemaVersion=1,easingProfile=profile.ToString(),cases,scalarPathCases,samples,compositions,interruptions,neutralSamples,failed,failures,gameStarted=false,referenceUsed=false,
             scope="actual AssignPathAnimation coroutine, Init/Finish and vector transition, path property binding and AnimationHelper at independent song/object times, actual AnimateTrack composition; cached parsed vector definitions, replacement/clear/restore and both hands; JSON event parsing, dispatch ordering, quaternion transitions and Unity lifecycle not executed; diagnostic only"};
     }
 }

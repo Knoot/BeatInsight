@@ -28,6 +28,20 @@ static class NoodleWallIntervalChecks
             cases++;if(!pass)failed++;
             results.Add(new{bpm,beat,duration,change,fake,nativeDuration=walls.SingleOrDefault()?.duration,rejected,count,reason,pass});
         }
-        return new{cases,failed,scope="Native custom v3 loader retains negative obstacle duration; analysis rejects physical interpretation explicitly",results};
+        int signedDimensionChecks=0;
+        foreach(int width in new[]{-2,-1,0,2})foreach(int height in new[]{-1,0,3})foreach(bool fake in new[]{false,true})
+        {
+            var root=JObject.Parse("""{"version":"3.3.0","colorNotes":[],"obstacles":[{"b":2,"x":1,"y":2,"d":1,"w":2,"h":3}]}""");
+            var wall=root["obstacles"]![0]!;wall["w"]=width;wall["h"]=height;wall["customData"]=new JObject{["NE_fake"]=fake};
+            var native=OracleBridge.GetItems(load(root,120)).OfType<ObstacleData>().Single();
+            bool rejected=false;string? reason=null;int? count=null;
+            try{count=WallAlertAdapter.Count(root.ToString(),120,noodleExtensions:true);}
+            catch(NotSupportedException e){rejected=true;reason=e.Message;}
+            bool pass=native.width==width&&native.height==height
+                &&(fake?!rejected&&count==0:width<0||height<0?rejected&&reason=="Negative Noodle wall dimensions are not supported":!rejected&&count==(width==2&&height==3?1:0));
+            signedDimensionChecks++;cases++;if(!pass)failed++;
+            results.Add(new{width,height,fake,nativeWidth=native.width,nativeHeight=native.height,rejected,count,reason,pass});
+        }
+        return new{cases,failed,signedDimensionChecks,scope="Native custom v3 loader retains signed obstacle dimensions and negative duration; analysis rejects unvalidated physical interpretation explicitly, fakes remain excluded",results};
     }
 }

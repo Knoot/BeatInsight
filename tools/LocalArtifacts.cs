@@ -23,6 +23,29 @@ internal static class LocalArtifacts
         }
     }
     internal static string PathFor(params string[] parts)=>System.IO.Path.Combine(new[]{Root}.Concat(parts).ToArray());
+    internal static ScratchDirectory CreateScratch(string category)=>new(category);
+    internal sealed class ScratchDirectory : IDisposable
+    {
+        readonly string parent;
+        internal string Path {get;}
+        internal ScratchDirectory(string category)
+        {
+            if(string.IsNullOrWhiteSpace(category)||category.IndexOfAny(System.IO.Path.GetInvalidFileNameChars())>=0||category.IndexOfAny(new[]{'/', '\\'})>=0||category is "." or "..")
+                throw new ArgumentException("Scratch category must be a single directory name",nameof(category));
+            parent=System.IO.Path.GetFullPath(PathFor(category));
+            Path=System.IO.Path.GetFullPath(System.IO.Path.Combine(parent,Guid.NewGuid().ToString("N")));
+            Directory.CreateDirectory(Path);
+        }
+        public void Dispose()
+        {
+            if(!Path.StartsWith(parent+System.IO.Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Scratch directory escapes its category");
+            if(!Directory.Exists(Path))return;
+            if((File.GetAttributes(Path)&FileAttributes.ReparsePoint)!=0)
+                throw new InvalidOperationException("Scratch directory was replaced with a link");
+            Directory.Delete(Path,recursive:true);
+        }
+    }
     static string FindProjectRoot()
     {
         foreach(var start in new[]{Directory.GetCurrentDirectory(),AppContext.BaseDirectory})

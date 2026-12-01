@@ -4,3 +4,8 @@ obj/
 /paths.props
 *.dll
 *.pdb
+__pycache__/
+*.pyc
+*.pyo
+
+/BeatInsight-*.zip

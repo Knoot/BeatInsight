@@ -1,4 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><TargetFramework>netstandard2.1</TargetFramework><LangVersion>latest</LangVersion><Nullable>enable</Nullable></PropertyGroup>
   <ItemGroup><ProjectReference Include="../BeatInsight.Core/BeatInsight.Core.csproj" /><ProjectReference Include="../BeatInsight.WallAlert/BeatInsight.WallAlert.csproj" /><PackageReference Include="Newtonsoft.Json" Version="13.0.3" /></ItemGroup>
+  <ItemGroup><Compile Include="../Shared/CancellationJson.cs" Link="Shared/CancellationJson.cs" /></ItemGroup>
 </Project>

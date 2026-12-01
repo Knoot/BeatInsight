@@ -15,11 +15,15 @@ static class NoodleEventParsingChecks
         foreach(var pin in new[]{("Heck","9E5163F09E122713543FB69F89799D1121FB712820E6B4350F7A30C5D790793C"),
             ("NoodleExtensions","FE50124E33631EED7ECB78EA1A19BB7EA64CC12974B0298DAD991672C2ABDA95"),
             ("CustomJSONData","4F9F8EFD8012159D8995B6D936E3C21B6AA6A35E319686FA3E9B04C2B6331F7C")})
-            if(Comparison.HashFile(Path.Combine(gameRoot,"Plugins",pin.Item1+".dll"))!=pin.Item2)throw new InvalidDataException("Reinspect changed event parser: "+pin.Item1);
+            if(Comparison.HashFile(Path.Combine(gameRoot,"Plugins",pin.Item1+".dll")) is var hash&&hash!=pin.Item2&&
+                !(pin.Item1=="NoodleExtensions"&&hash=="27AEA38F44F70D3E0EC4A1893E958BCC2FE3F5E4C6247FE780B331CB4C1F8B89")&&
+                !(pin.Item1=="Heck"&&hash=="B34D376D364D0F94ED4B53147C9DEDE1E4A9FE77880EA76B2EB0BA72B2A91DE4"))throw new InvalidDataException("Reinspect changed event parser: "+pin.Item1);
         const BindingFlags instance=BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.Instance;
         const BindingFlags statics=BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.Static;
         var heck=AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(gameRoot,"Plugins/Heck.dll"));
         var custom=AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(gameRoot,"Plugins/CustomJSONData.dll"));
+        using var logger=new NativePluginLogSession(heck);
+        bool updated=Comparison.HashFile(Path.Combine(gameRoot,"Plugins/Heck.dll"))=="B34D376D364D0F94ED4B53147C9DEDE1E4A9FE77880EA76B2EB0BA72B2A91DE4";
         var trackType=heck.GetType("Heck.Animation.Track",true)!;
         var metadataType=custom.GetType("CustomJSONData.CustomBeatmap.CustomData",true)!;
         var eventType=custom.GetType("CustomJSONData.CustomBeatmap.CustomEventData",true)!;
@@ -39,7 +43,7 @@ static class NoodleEventParsingChecks
                 registrations.Add(new{assembly,kind=call.Name,name,alias,type=valueType.Name});
             }
         }
-        object Convert(JToken t)=>t is JArray a?a.Select(Convert).ToList():t.Type==JTokenType.String?(object)t.Value<string>()!:t.Type==JTokenType.Null?null!:(float)t;
+        object Convert(JToken t)=>t is JArray a?a.Select(Convert).ToList():t.Type==JTokenType.String?(object)t.Value<string>()!:t.Type==JTokenType.Boolean?(bool)t:t.Type==JTokenType.Null?null!:(float)t;
         object Metadata(JObject obj){var result=Activator.CreateInstance(metadataType)!;foreach(var p in obj.Properties())((IDictionary)result)[p.Name]=Convert(p.Value);return result;}
         var rows=new List<object>();int cases=0,failed=0;
         foreach(int major in new[]{2,3})foreach(string kind in new[]{"AnimateTrack","AssignPathAnimation"})
@@ -104,6 +108,7 @@ static class NoodleEventParsingChecks
         var resolve=extensions.GetMethods(statics).Single(m=>m.Name=="GetTrackArray"&&m.GetParameters()[2].ParameterType==typeof(bool));
         foreach(int major in new[]{2,3})foreach(string variant in new[]{"missing","null","unknown","wrong-case","wrong-alias","empty","invalid-list"})
         {
+            logger.Clear();
             bool old=major==2;var fields=new JObject();string key=old?"_track":"track";
             if(variant=="null")fields[key]=null;
             if(variant=="unknown")fields[key]="absent";
@@ -116,8 +121,46 @@ static class NoodleEventParsingChecks
             try{count=((IEnumerable)resolve.Invoke(null,new[]{Metadata(fields),tracks,(object)old})!).Cast<object>().Count();}
             catch(TargetInvocationException e){rejected=true;resolutionException=e.InnerException?.GetType().Name;}
             string expectedException=variant=="unknown"||variant=="wrong-case"?"InvalidOperationException":variant=="invalid-list"?"InvalidCastException":"JsonNotDefinedException";
-            bool pass=variant=="empty"?!rejected&&count==0:rejected&&resolutionException==expectedException;
-            cases++;if(!pass)failed++;rows.Add(new{major,variant,rejected,resolutionException,count,pass});
+            bool pass=variant=="empty"?(updated?rejected&&resolutionException=="InvalidOperationException":!rejected&&count==0):rejected&&resolutionException==expectedException;
+            if(updated&&variant is "unknown" or "wrong-case")
+            {
+                string target=variant=="unknown"?"absent":"FIXTURE";
+                pass=!rejected&&count==0&&logger.Messages.Count==1&&logger.Messages[0]==$"Could not find track [{target}].";
+            }
+            cases++;if(!pass)failed++;rows.Add(new{major,variant,rejected,resolutionException,count,logs=logger.Messages.ToArray(),pass});
+        }
+        var noodle=AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(gameRoot,"Plugins/NoodleExtensions.dll"));
+        var parentType=noodle.GetType("NoodleExtensions.NoodleParentTrackEventData",true)!;
+        var parentCtor=parentType.GetConstructors(instance).Single();
+        foreach(int major in new[]{2,3})foreach(string variant in new[]{"single","array","duplicate","multiple","missing-parent","missing-children","wrong-alias","invalid-list"})
+        foreach(bool? world in new bool?[]{null,false,true})
+        {
+            logger.Clear();bool old=major==2;string prefix=old?"_":"";
+            var fields=new JObject{[prefix+"parentTrack"]="parent",[prefix+"childrenTracks"]="fixture"};
+            if(variant=="array")fields[prefix+"childrenTracks"]=new JArray("fixture");
+            if(variant=="duplicate")fields[prefix+"childrenTracks"]=new JArray("fixture","fixture");
+            if(variant=="multiple")fields[prefix+"childrenTracks"]=new JArray("fixture","other");
+            if(variant=="missing-parent")fields.Remove(prefix+"parentTrack");
+            if(variant=="missing-children")fields.Remove(prefix+"childrenTracks");
+            if(variant=="wrong-alias"){fields.Remove(prefix+"parentTrack");fields[old?"parentTrack":"_parentTrack"]="parent";}
+            if(variant=="invalid-list")fields[prefix+"childrenTracks"]=new JArray("fixture",3);
+            if(world.HasValue)fields[prefix+"worldPositionStays"]=world.Value;
+            var tracks=(IDictionary)Activator.CreateInstance(cp[2].ParameterType)!;
+            foreach(string name in new[]{"parent","fixture","other"})tracks[name]=Activator.CreateInstance(trackType,true)!;
+            bool pass=false,rejected=false;string? exceptionType=null;int count=-1;
+            try
+            {
+                var parsed=parentCtor.Invoke(new[]{Metadata(fields),tracks,(object)old});
+                var children=((IEnumerable)parentType.GetProperty("ChildrenTracks",instance)!.GetValue(parsed)!).Cast<object>().ToArray();count=children.Length;
+                string[] expected=variant=="multiple"?new[]{"fixture","other"}:variant=="duplicate"?new[]{"fixture","fixture"}:new[]{"fixture"};
+                pass=variant is "single" or "array" or "duplicate" or "multiple"
+                    &&ReferenceEquals(parentType.GetProperty("ParentTrack",instance)!.GetValue(parsed),tracks["parent"])
+                    &&children.Length==expected.Length&&children.Select((child,i)=>ReferenceEquals(child,tracks[expected[i]])).All(v=>v)
+                    &&(bool)parentType.GetProperty("WorldPositionStays",instance)!.GetValue(parsed)! ==world.GetValueOrDefault();
+            }
+            catch(TargetInvocationException e)
+            {rejected=true;exceptionType=e.InnerException?.GetType().Name;pass=variant=="invalid-list"?exceptionType=="InvalidCastException":variant is "missing-parent" or "missing-children" or "wrong-alias"&&exceptionType=="JsonNotDefinedException";}
+            cases++;if(!pass)failed++;rows.Add(new{kind="AssignTrackParent",major,variant,world,rejected,exceptionType,count,pass});
         }
         using var provider=ModuleDefinition.ReadModule(Path.Combine(gameRoot,"Plugins/Heck.dll"));
         var pointLookup=provider.Types.Single(t=>t.FullName=="Heck.Animation.AnimationExtensions").Methods.Single(m=>m.Name=="GetPointData");

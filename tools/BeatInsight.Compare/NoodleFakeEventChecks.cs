@@ -17,7 +17,9 @@ static class NoodleFakeEventChecks
         GameLoader.Load(gameRoot,"""{"version":"3.3.0","colorNotes":[]}""",120,noodleExtensions:true);
         foreach(var pin in new[]{("Heck","9E5163F09E122713543FB69F89799D1121FB712820E6B4350F7A30C5D790793C"),
             ("Chroma","7B0B532AED6C841C631686F44C739AACFFCAEE05F2E9A9C3AF516C2C4920BC37")})
-            if(Comparison.HashFile(Path.Combine(gameRoot,"Plugins",pin.Item1+".dll"))!=pin.Item2)throw new InvalidDataException("Reinspect changed fake event provider");
+            if(Comparison.HashFile(Path.Combine(gameRoot,"Plugins",pin.Item1+".dll")) is var hash&&hash!=pin.Item2&&
+                !(pin.Item1=="Chroma"&&hash=="F051CDD86080415C124554F79F0DF4A184E069103CA5B0B39D988B867333CA13")&&
+                !(pin.Item1=="Heck"&&hash=="B34D376D364D0F94ED4B53147C9DEDE1E4A9FE77880EA76B2EB0BA72B2A91DE4"))throw new InvalidDataException("Reinspect changed fake event provider");
         var heck=AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(gameRoot,"Plugins/Heck.dll"));
         var custom=AssemblyLoadContext.Default.Assemblies.Single(a=>a.GetName().Name=="CustomJSONData");
         var trackType=heck.GetType("Heck.Animation.Track",true)!;

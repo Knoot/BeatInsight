@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using BeatInsight.Core;
 namespace BeatInsight.Formats;
 
@@ -14,7 +15,7 @@ internal static class NoodleBurstPreparation
         for(int i=low;i<ordered.Length&&ordered[i].Time<=time+.001f;i++)
             if(Math.Abs(ordered[i].Time-time)<.001f)yield return ordered[i];
     }
-    public static void Validate(List<MapNote> notes,List<MapNote> bombs,List<PreparedSlider> arcs,List<PreparedSlider> chains)
+    public static void Validate(List<MapNote> notes,List<MapNote> bombs,List<PreparedSlider> arcs,List<PreparedSlider> chains,CancellationToken token=default)
     {
         if(chains.Count==0)return;
         var objects=notes.Concat(bombs).OrderBy(n=>n.Time).ToArray();
@@ -28,6 +29,7 @@ internal static class NoodleBurstPreparation
         for(int i=0;i<intervals.Length;i++){intervalIndex.Add(intervals[i],i);maxTail[i]=i==0?intervals[i].TailTime:Math.Max(maxTail[i-1],intervals[i].TailTime);}
         foreach(var chain in chains)
         {
+            token.ThrowIfCancellationRequested();
             if(chain.Head.Color<0||chain.Head.Color>1||chain.Head.SliceCount<1||chain.Head.SliceCount>MaxSliceCount||chain.TailTime<chain.Head.Time)
                 throw new NotSupportedException("Unsupported Noodle burst color, slice count or interval");
             var headRow=Row(objects,chain.Head.Time).ToArray();

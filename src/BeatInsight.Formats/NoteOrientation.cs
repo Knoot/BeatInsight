@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using BeatInsight.Core;
 
 namespace BeatInsight.Formats;
@@ -9,13 +10,14 @@ namespace BeatInsight.Formats;
 // custom animated rotations remain explicitly unknown.
 internal static class NoteOrientation
 {
-    public static void Prepare(List<MapNote> notes)
+    public static void Prepare(List<MapNote> notes,CancellationToken token=default)
     {
         foreach(int color in new[]{0,1})
         {
             var row=new List<MapNote>();float start=0;
             foreach(var note in notes.Where(n=>n.Color==color&&n.Direction!=9))
             {
+                token.ThrowIfCancellationRequested();
                 if(note.Time>start+.001f){Finish(row);row.Clear();start=note.Time;}
                 row.Add(note);
             }

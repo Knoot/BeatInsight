@@ -16,15 +16,28 @@ internal static class AttemptFingerprintPatch
     }
 }
 
+#if BEATINSIGHT_GAME_1_44_1
+[HarmonyPatch(typeof(StandardLevelScenesTransitionSetupDataSO),"Init")]
+#else
 [HarmonyPatch(typeof(StandardLevelScenesTransitionSetupDataSO),"InitAndSetupScenes")]
+#endif
 internal static class AttemptStartPatch
 {
+#if BEATINSIGHT_GAME_1_44_1
+    [HarmonyPostfix]
+    static void Postfix(StandardLevelScenesTransitionSetupDataSO __instance,PlayerSpecificSettings __7)
+    {
+        try {RuntimeCapture.Begin(__instance,__7);}
+        catch(Exception e){Plugin.Log.Error("Could not start BeatInsight attempt: "+e);}
+    }
+#else
     [HarmonyPrefix]
     static void Prefix(StandardLevelScenesTransitionSetupDataSO __instance,PlayerSpecificSettings __0)
     {
         try {RuntimeCapture.Begin(__instance,__0);}
         catch(Exception e){Plugin.Log.Error("Could not start BeatInsight attempt: "+e);}
     }
+#endif
 }
 
 [HarmonyPatch(typeof(StandardLevelGameplayManager),"Start")]

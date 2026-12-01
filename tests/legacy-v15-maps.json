@@ -1,0 +1,16 @@
+{
+  "maps": [
+    {
+      "Folder": "2716b (Jam with Pancake - risi)",
+      "Characteristic": "Standard",
+      "Difficulty": "Expert",
+      "File": "ExpertStandard.dat"
+    },
+    {
+      "Folder": "2716b (Jam with Pancake - risi)",
+      "Characteristic": "Standard",
+      "Difficulty": "ExpertPlus",
+      "File": "ExpertPlusStandard.dat"
+    }
+  ]
+}

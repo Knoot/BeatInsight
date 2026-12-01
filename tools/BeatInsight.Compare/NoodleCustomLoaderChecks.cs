@@ -18,7 +18,7 @@ static class NoodleCustomLoaderChecks
     }
     public static void CheckContext(object? bpm,object? map,object? saved)
     {if(bpm==null||map==null||saved==null)throw new InvalidDataException($"Loader custom event context missing: bpm={bpm!=null}, map={map!=null}, saved={saved!=null}");}
-    public static object Run(string gameRoot,string? inventory=null,bool noodleRows=false,string? admittedCoverage=null,JumpSettingsSnapshot? jumpSettings=null,bool admittedChains=false,bool copyRows=false,bool heckMap=false,bool heckCopies=false,bool independentArcDensity=false,string? visualInventory=null,bool combinedDensity=false,bool wallIntervals=false,string? globalRowsInventory=null,bool globalChainRows=false)
+    public static object Run(string gameRoot,string? inventory=null,bool noodleRows=false,string? admittedCoverage=null,JumpSettingsSnapshot? jumpSettings=null,bool admittedChains=false,bool copyRows=false,bool heckMap=false,bool heckCopies=false,bool independentArcDensity=false,string? visualInventory=null,bool combinedDensity=false,bool wallIntervals=false,string? globalRowsInventory=null,bool globalChainRows=false,string? horizontalWallInventory=null,bool emptyTrackEvents=false,bool v2SavedEvents=false,string? arcAnimationInventory=null,bool arcDataIsolation=false,bool unitScaleRows=false,string? playerRowsInventory=null,string? verticalPairsInventory=null,bool constantScaleConsumption=false,string? emptyNotesInventory=null,string? trackScaleInventory=null,bool inertBombTracks=false,string? v2PlayerInventory=null,string? v2PlayerClockInventory=null,string? v2PlayerMotionInventory=null,string? v3PlayerInventory=null,string? chromaV2Inventory=null)
     {
         const BindingFlags flags=BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.Static|BindingFlags.Instance;
         GameLoader.Load(gameRoot,"""{"version":"3.3.0","colorNotes":[]}""",120,noodleExtensions:true);
@@ -28,7 +28,9 @@ static class NoodleCustomLoaderChecks
         var custom=AssemblyLoadContext.Default.Assemblies.Single(a=>a.GetName().Name=="CustomJSONData");
         if(noodleRows)
         {
-            if(Comparison.HashFile(Path.Combine(gameRoot,"Plugins/Heck.dll"))!="9E5163F09E122713543FB69F89799D1121FB712820E6B4350F7A30C5D790793C")throw new InvalidDataException("Reinspect changed Noodle data consumer");
+            // Saved-data/row scope only. Event, spawn and wall sessions retain separate pins.
+            if(Comparison.HashFile(Path.Combine(gameRoot,"Plugins/Heck.dll")) is not ("9E5163F09E122713543FB69F89799D1121FB712820E6B4350F7A30C5D790793C" or
+                "B34D376D364D0F94ED4B53147C9DEDE1E4A9FE77880EA76B2EB0BA72B2A91DE4"))throw new InvalidDataException("Reinspect changed Noodle data consumer");
             NoodleRowBridge.Initialize();
         }
         var noodle=AssemblyLoadContext.Default.Assemblies.Single(a=>a.GetName().Name=="NoodleExtensions");
@@ -102,9 +104,52 @@ static class NoodleCustomLoaderChecks
             try{return(BeatmapData)compiled.Method.Invoke(null,args)!;}
             finally{NoodleRowBridge.Enabled=false;MappingNativeRuntime.Enabled=false;}
         }
-        if(globalRowsInventory!=null){NoodleRowBridge.InitializeCombined(gameRoot);return globalChainRows?NoodleGlobalChainRowChecks.Run(gameRoot,Load,globalRowsInventory):NoodleGlobalRowChecks.Run(Load,globalRowsInventory);}
+        if(inertBombTracks){NoodleRowBridge.InitializeCombined(gameRoot);return NoodleInertBombTrackChecks.Run(Load);}
+        if(trackScaleInventory!=null)
+        {
+            NoodleRowBridge.InitializeCombined(gameRoot);
+            return NoodleTrackScaleRowsChecks.Run(Load,trackScaleInventory);
+        }
+        if(emptyNotesInventory!=null)return NoodleEmptyNoteChecks.Run(gameRoot,Load,emptyNotesInventory);
+        if(constantScaleConsumption)return NoodleConstantScaleConsumption.Run(gameRoot,InstalledCustomV2Loader.Create(gameRoot),Load);
+        if(verticalPairsInventory!=null)return NoodleVerticalPairChecks.Run(gameRoot,Load,verticalPairsInventory);
+        if(chromaV2Inventory!=null){NoodleRowBridge.InitializeCombined(gameRoot);return ChromaV2RegistrationChecks.Run(gameRoot,InstalledCustomV2Loader.Create(gameRoot),chromaV2Inventory);}
+        if(v3PlayerInventory!=null){NoodleRowBridge.InitializeCombined(gameRoot);return NoodleV3PlayerInventoryChecks.Run(gameRoot,Load,v3PlayerInventory);}
+        if(v2PlayerMotionInventory!=null){NoodleRowBridge.InitializeCombined(gameRoot);return NoodleV2PlayerMotionChecks.Run(gameRoot,InstalledCustomV2Loader.Create(gameRoot),v2PlayerMotionInventory);}
+        if(v2PlayerClockInventory!=null){NoodleRowBridge.InitializeCombined(gameRoot);return NoodleV2PlayerClockChecks.Run(gameRoot,InstalledCustomV2Loader.Create(gameRoot),v2PlayerClockInventory);}
+        if(v2PlayerInventory!=null){NoodleRowBridge.InitializeCombined(gameRoot);return NoodleV2PlayerRowsChecks.Run(gameRoot,InstalledCustomV2Loader.Create(gameRoot),v2PlayerInventory);}
+        if(playerRowsInventory!=null)return NoodlePlayerRowsChecks.Run(gameRoot,Load,playerRowsInventory);
+        if(arcDataIsolation)return NoodleArcDataIsolationChecks.Run(gameRoot,Load);
+        if(arcAnimationInventory!=null)
+        {
+            NoodleRowBridge.InitializeCombined(gameRoot);
+            return NoodleArcAnimationRowsChecks.Run(Load,arcAnimationInventory);
+        }
+        if(horizontalWallInventory!=null)return NoodleHorizontalWallChecks.Run(gameRoot,Load,horizontalWallInventory);
+        if(emptyTrackEvents)return NoodleEmptyTrackEventChecks.Run(gameRoot,Load);
+        if(v2SavedEvents)
+        {
+            var v2=InstalledCustomV2Loader.Create(gameRoot);
+            return NoodleV2SavedEventChecks.Run(gameRoot,v2);
+        }
+        if(globalRowsInventory!=null)
+        {
+            NoodleRowBridge.InitializeCombined(gameRoot);
+            var v2=new Lazy<Func<JObject,float,BeatmapData>>(()=>InstalledCustomV2Loader.Create(gameRoot));
+            BeatmapData LoadRows(JObject root,float bpm)
+            {
+                if(!Version.TryParse((string?)(root["version"]??root["_version"]),out var version)||version.Major is not (2 or 3))
+                    throw new InvalidDataException("Unsupported native row source format");
+                return version.Major==2?v2.Value(root,bpm):Load(root,bpm);
+            }
+            var rowReport=JObject.FromObject(unitScaleRows?NoodleUnitScaleRowChecks.Run(LoadRows,globalRowsInventory):globalChainRows?NoodleGlobalChainRowChecks.Run(gameRoot,Load,globalRowsInventory):NoodleGlobalRowChecks.Run(LoadRows,globalRowsInventory));
+            rowReport["dependencies"]=JArray.FromObject(new[]{"CustomJSONData","NoodleExtensions","Heck","MappingExtensions"}.Select(name=>new{
+                name,sha256=Comparison.HashFile(Path.Combine(gameRoot,"Plugins",name+".dll")),
+                version=AssemblyLoadContext.Default.Assemblies.Single(a=>a.GetName().Name==name).GetName().Version?.ToString()}));
+            return rowReport;
+        }
         if(wallIntervals)return NoodleWallIntervalChecks.Run(Load);
-        if(combinedDensity){NoodleRowBridge.InitializeCombined(gameRoot);return CombinedDensityChecks.Run(Load,inventory);}
+        if(combinedDensity){NoodleRowBridge.InitializeCombined(gameRoot);return CombinedDensityChecks.Run(gameRoot,Load,inventory);}
         if(independentArcDensity)return IndependentArcDensityChecks.Run(gameRoot,Load,inventory);
         var fixtures=new List<(string Name,JObject Root,float Bpm)>();
         MapNote[] PreparedNotes(BeatmapData map)=>OracleBridge.GetItems(map).OfType<NoteData>().Where(n=>
@@ -284,7 +329,7 @@ static class NoodleCustomLoaderChecks
                 heckEvidence=HeckMapChecks.Run(gameRoot,actual,fixture.Bpm,capture:captured==null?null:(id,data)=>captured.Add(id,data));
                 if(captured!=null&&fixture.Name.StartsWith("isolated-visual-",StringComparison.Ordinal))
                 {
-                    visualTrackEvidence=visualSources.ContainsKey(fixture.Name)?NoodleVisualTrackChecks.RunReal(captured["Heck"],captured["NoodleExtensions"],fixture.Bpm):NoodleVisualTrackChecks.Run(gameRoot,captured["Heck"],captured["NoodleExtensions"],fixture.Name.EndsWith("geometry-control",StringComparison.Ordinal),fixture.Name.Contains("constant=True",StringComparison.Ordinal),fixture.Name.Contains("opacity",StringComparison.Ordinal));
+                    visualTrackEvidence=visualSources.ContainsKey(fixture.Name)?NoodleVisualTrackChecks.RunReal(captured["Heck"],captured["NoodleExtensions"],fixture.Bpm):NoodleVisualTrackChecks.Run(gameRoot,captured["Heck"],captured["NoodleExtensions"],fixture.Name.EndsWith("geometry-control",StringComparison.Ordinal),fixture.Name.Contains("constant=True",StringComparison.Ordinal),fixture.Name.Contains("opacity",StringComparison.Ordinal),fixture.Name.Contains("color-step",StringComparison.Ordinal),fixture.Name.Contains("color-reversed",StringComparison.Ordinal));
                     if((int)JObject.FromObject(visualTrackEvidence)["failed"]! !=0)errors.Add("Visual-only track changed native geometry offsets");
                 }
                 else if(captured!=null)
@@ -295,7 +340,8 @@ static class NoodleCustomLoaderChecks
                 var heckResult=JObject.FromObject(heckEvidence);
                 if(fixture.Name=="heck-unknown-track-control")
                 {
-                    if(heckResult["failed"]!.Value<int>()!=2||heckResult["errors"]!.Count()!=2||heckResult["errors"]!.All(e=>!e.ToString().Contains("Could not find track [missing]",StringComparison.Ordinal)))
+                    // New lookup logs the rejection directly; old lookup also logs its event envelope.
+                    if(!HeckMapChecks.IsMissingTrackRejection(heckResult))
                         errors.Add("Unknown event-only track was not rejected by native deserialization");
                 }
                 else if(heckResult["failed"]!.Value<int>()!=0

@@ -10,7 +10,11 @@ static class NativeFieldAccessorChecks
     internal static bool Enabled {get;private set;}
     internal static void Initialize(string root)
     {
-        if(Comparison.HashFile(Path.Combine(root,"Beat Saber_Data/Managed/IPA.Loader.dll"))!="3315F09A33B97DB776206299D37002E50FC64EA84825640CE63EEEF177C5A0AC")throw new InvalidDataException("Reinspect changed accessor IL");
+        // MakeAccessor has the same 79 instructions/offsets in both pinned loaders.
+        string loaderHash=BeatInsight.Formats.LocalMap.GameVersion=="1.44.1"
+            ?"C46588FEE531E180FAC5635E8E01F1F86F61A2435E1836E1952D1B87F015C845"
+            :"3315F09A33B97DB776206299D37002E50FC64EA84825640CE63EEEF177C5A0AC";
+        if(Comparison.HashFile(Path.Combine(root,"Beat Saber_Data/Managed/IPA.Loader.dll"))!=loaderHash)throw new InvalidDataException("Reinspect changed accessor IL");
 using(var module=ModuleDefinition.ReadModule(Path.Combine(root,"Beat Saber_Data/Managed/IPA.Loader.dll")))
 {
  var type=module.Types.Single(t=>t.FullName=="IPA.Utilities.FieldAccessor`2");
@@ -44,7 +48,7 @@ using(var module=ModuleDefinition.ReadModule(Path.Combine(root,"Beat Saber_Data/
     internal static object Run(string root)
     {
         if(Comparison.HashFile(Path.Combine(root,"Beat Saber_Data/Managed/Main.dll"))!="A276C8A50ACFAD69A3DD3A82CDE08571C3262344702B9B014C89756771B4495E")throw new InvalidDataException("Reinspect changed movement fields");
-        if(Comparison.HashFile(Path.Combine(root,"Plugins/NoodleExtensions.dll"))!="FE50124E33631EED7ECB78EA1A19BB7EA64CC12974B0298DAD991672C2ABDA95")throw new InvalidDataException("Reinspect changed accessor registration");
+        if(Comparison.HashFile(Path.Combine(root,"Plugins/NoodleExtensions.dll")) is not ("FE50124E33631EED7ECB78EA1A19BB7EA64CC12974B0298DAD991672C2ABDA95" or "27AEA38F44F70D3E0EC4A1893E958BCC2FE3F5E4C6247FE780B331CB4C1F8B89"))throw new InvalidDataException("Reinspect changed accessor registration");
 var flags=BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.Static|BindingFlags.Instance;
 var noodle=AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(root,"Plugins/NoodleExtensions.dll"));
 var typePatch=noodle.GetType("NoodleExtensions.HarmonyPatches.ObjectProcessing.ReplaceMovementDataProvider",true)!;

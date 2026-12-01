@@ -26,8 +26,9 @@ public sealed class ControlledCoroutineScheduler:IDisposable
     }
     public static ControlledCoroutineScheduler? Current;
     readonly Dictionary<Coroutine,IEnumerator> active=new(ReferenceEqualityComparer.Instance);
-    public int Starts,Stops;
+    public int Starts,Stops,StopRequests;
     public int Count=>active.Count;
+    internal bool Contains(Coroutine token)=>active.ContainsKey(token);
     public static Coroutine Start(object? unused,IEnumerator iterator)
     {
         var scheduler=Current??throw new InvalidOperationException("Missing controlled scheduler");
@@ -38,6 +39,7 @@ public sealed class ControlledCoroutineScheduler:IDisposable
     public static void Stop(object? unused,Coroutine token)
     {
         var scheduler=Current??throw new InvalidOperationException("Missing controlled scheduler");
+        scheduler.StopRequests++;
         if(scheduler.active.Remove(token,out var iterator)){(iterator as IDisposable)?.Dispose();scheduler.Stops++;}
     }
     public void Tick()

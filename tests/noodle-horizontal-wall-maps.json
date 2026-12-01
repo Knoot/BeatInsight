@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "maps": [
+    {
+      "Folder": "3a526 (Believer - MadChase)",
+      "Characteristic": "Standard",
+      "Difficulty": "Easy",
+      "File": "EasyStandard.dat"
+    },
+    {
+      "Folder": "3a526 (Believer - MadChase)",
+      "Characteristic": "Standard",
+      "Difficulty": "Expert",
+      "File": "ExpertStandard.dat"
+    },
+    {
+      "Folder": "3a526 (Believer - MadChase)",
+      "Characteristic": "Standard",
+      "Difficulty": "ExpertPlus",
+      "File": "ExpertPlusStandard.dat"
+    }
+  ]
+}

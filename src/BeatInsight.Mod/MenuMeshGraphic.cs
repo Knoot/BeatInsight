@@ -37,7 +37,7 @@ public sealed class MenuMeshGraphic:MaskableGraphic
             measurement=Instantiate(template,rectTransform,false);
             measurement.name="BeatInsight.TextMeasurement";
             measurement.enabled=false;measurement.raycastTarget=false;
-            measurement.enableAutoSizing=false;measurement.enableWordWrapping=false;
+            measurement.enableAutoSizing=false;DisableWrapping(measurement);
         }
         measurement.fontSize=measurement.fontSizeMin=measurement.fontSizeMax=NativeFontSize;
         return measurement.GetPreferredValues(value).x;
@@ -48,8 +48,8 @@ public sealed class MenuMeshGraphic:MaskableGraphic
         blinking=false;foreach(var triangle in drawing.Triangles)blinking|=triangle.Blink;
         while(labels.Count<drawing.Labels.Count)
         {
-            var text=template==null?BeatSaberUI.CreateText(rectTransform,"",Vector2.zero):Instantiate(template,rectTransform,false);
-            text.name="BeatInsight.Value";text.raycastTarget=false;text.enableWordWrapping=false;
+            var text=template==null?CreateText():Instantiate(template,rectTransform,false);
+            text.name="BeatInsight.Value";text.raycastTarget=false;DisableWrapping(text);
             text.alignment=TextAlignmentOptions.MidlineLeft;text.enableAutoSizing=template==null;
             text.rectTransform.localScale=Vector3.one;
             labels.Add(text);
@@ -67,6 +67,22 @@ public sealed class MenuMeshGraphic:MaskableGraphic
             text.color=template==null?Color.white:template.color;
         }
         SetVerticesDirty();
+    }
+    TextMeshProUGUI CreateText()
+    {
+#if BEATINSIGHT_GAME_1_44_1
+        return BeatSaberUI.CreateCurvedUIText(rectTransform,"");
+#else
+        return BeatSaberUI.CreateText(rectTransform,"",Vector2.zero);
+#endif
+    }
+    static void DisableWrapping(TMP_Text text)
+    {
+#if BEATINSIGHT_GAME_1_44_1
+        text.textWrappingMode=TextWrappingModes.NoWrap;
+#else
+        text.enableWordWrapping=false;
+#endif
     }
     void Update(){if(blinking)SetVerticesDirty();}
     protected override void OnPopulateMesh(VertexHelper vh)

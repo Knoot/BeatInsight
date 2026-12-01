@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using Newtonsoft.Json.Linq;
 
 namespace BeatInsight.WallAlert;
@@ -45,22 +46,27 @@ public static class NoodleWallAnalysis
         if(old&&type!=0&&type!=1)throw new NotSupportedException("Unsupported Noodle legacy obstacle type");
         float lane=(float?)item[old?"_lineIndex":"x"]??0;
         float effectiveWidth=width??(float?)item[old?"_width":"w"]??0;
+        float effectiveHeight=height??(old?(type==1?3:5):(float?)item["h"]??0);
+        // Apply the same signed-dimension boundary to base fields and custom
+        // overrides. A negative base size must not silently become zero coverage.
+        if(effectiveWidth<0||effectiveHeight<0)throw new NotSupportedException("Negative Noodle wall dimensions are not supported");
         // In runtime input the base lane has already passed ObstacleData.Mirror.
         // Custom obstacle positions are mirrored later by the extension itself.
         float x=px.HasValue?(leftHanded?2-px.Value-effectiveWidth:px.Value+2):leftHanded&&width.HasValue?lane-effectiveWidth:lane;
         var shape=new NoodleWallShape(x,
             py??(old?(type==1?2:0):(float?)item["y"]??0),
-            effectiveWidth,height??(old?(type==1?3:5):(float?)item["h"]??0),length);
+            effectiveWidth,effectiveHeight,length);
         double roll=NoodleWallRotation.Read(custom,old);
         if(roll!=0&&!height.HasValue)throw new NotSupportedException("Local wall roll needs an explicit height; default height is clipped by the game");
         return NoodleWallRotation.Apply(shape,leftHanded&&roll!=0?360-roll:roll);
     }
-    internal static WallAnalysis Analyze(string json,float bpm)
+    internal static WallAnalysis Analyze(string json,float bpm,CancellationToken token=default)
     {
-        var root=JObject.Parse(json);bool old=root["_version"]!=null;
+        var root=BeatInsight.Internal.CancellationJson.Parse(json,token);bool old=root["_version"]!=null;
         var parts=new List<(float Beat,float End,NoodleWallShape Shape)>();
         foreach(var item in root[old?"_obstacles":"obstacles"]??new JArray())
         {
+            token.ThrowIfCancellationRequested();
             var custom=item[old?"_customData":"customData"] as JObject;
             if((bool?)custom?[old?"_fake":"NE_fake"]==true)continue;
             var shape=Read(item,old?2:3);
@@ -70,29 +76,36 @@ public static class NoodleWallAnalysis
             if(shape.Width>0&&shape.Height>0&&shape.Y<=2&&shape.Y+shape.Height>2)parts.Add((beat,beat+duration,shape));
         }
         var snapshots=parts.Select(p=>new NoodleWallSnapshot(p.Beat,p.Beat,p.End,p.Shape)).ToArray();
-        var times=Build(snapshots).Select(index=>{
+        var times=BuildCancelable(snapshots,float.NegativeInfinity,token).Select(index=>{
+            token.ThrowIfCancellationRequested();
             var time=TimeSpan.FromSeconds(Math.Max(0,snapshots[index].Beat)*60/(bpm>0?bpm:120));
             return $"{(int)time.TotalMinutes:00}:{time.Seconds:00}";
         });
         return new WallAnalysis(old?"v2":"v3",times);
     }
     public static int[] Build(IReadOnlyList<NoodleWallSnapshot> walls,float minimumTime=float.NegativeInfinity)
+        =>BuildCancelable(walls,minimumTime,default);
+    public static int[] BuildCancelable(IReadOnlyList<NoodleWallSnapshot> walls,float minimumTime,CancellationToken token)
     {
-        var ordered=walls.Select((wall,index)=>(wall.Time,wall.Beat,End:wall.EndBeat,wall.Shape,index)).Where(p=>float.IsFinite(p.Time)&&float.IsFinite(p.Beat)&&float.IsFinite(p.End)&&p.End>=p.Beat&&p.Time>=minimumTime&&p.Shape.Width>0&&p.Shape.Height>0&&p.Shape.Y<=2&&p.Shape.Y+p.Shape.Height>2).OrderBy(p=>p.Beat).ToArray();
+        token.ThrowIfCancellationRequested();
+        var ordered=walls.Select((wall,index)=>{token.ThrowIfCancellationRequested();return (wall.Time,wall.Beat,End:wall.EndBeat,wall.Shape,index);}).Where(p=>float.IsFinite(p.Time)&&float.IsFinite(p.Beat)&&float.IsFinite(p.End)&&p.End>=p.Beat&&p.Time>=minimumTime&&p.Shape.Width>0&&p.Shape.Height>0&&p.Shape.Y<=2&&p.Shape.Y+p.Shape.Height>2).OrderBy(p=>p.Beat).ToArray();
         var triggers=new List<int>();float previous=float.NegativeInfinity;
         var active=new List<(float Time,float Beat,float End,NoodleWallShape Shape,int index)>();int next=0;
         foreach(var candidate in ordered.Where(p=>p.Shape.Y>0).GroupBy(p=>p.Beat).Select(g=>g.First()))
         {
+            token.ThrowIfCancellationRequested();
             float beat=candidate.Beat;
             active.RemoveAll(p=>p.End+WallAnalyzer.CrouchWallCoverageToleranceBeats<beat);
             while(next<ordered.Length&&ordered[next].Beat<=beat)
             {
+                token.ThrowIfCancellationRequested();
                 var part=ordered[next++];
                 if(part.End+WallAnalyzer.CrouchWallCoverageToleranceBeats>=beat)active.Add(part);
             }
             float covered=1;
             foreach(var part in active.OrderBy(p=>p.Shape.X))
             {
+                token.ThrowIfCancellationRequested();
                 if(part.Shape.X>covered)break;
                 covered=Math.Max(covered,part.Shape.X+part.Shape.Width);
             }
@@ -103,7 +116,7 @@ public static class NoodleWallAnalysis
             }
             previous=beat;
         }
-        return triggers.ToArray();
+        token.ThrowIfCancellationRequested();return triggers.ToArray();
     }
     // Only the linear movement segment before the native avoided/despawn phase.
     public static float Duration(float originalSeconds,float? length,float speed)

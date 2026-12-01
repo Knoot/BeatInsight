@@ -6,6 +6,9 @@
   </PropertyGroup>
   <Import Project="$(MSBuildThisFileDirectory)paths.props" Condition="Exists('$(MSBuildThisFileDirectory)paths.props')" />
   <PropertyGroup>
+    <GameVersion Condition="'$(GameVersion)' == '' and Exists('$(GameRoot)/BeatSaberVersion.txt')">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(GameRoot)/BeatSaberVersion.txt')), '^\d+\.\d+\.\d+').Value)</GameVersion>
+    <GameVersion Condition="'$(GameVersion)' == ''">1.40.8</GameVersion>
+    <DefineConstants Condition="'$(GameVersion)' == '1.44.1'">$(DefineConstants);BEATINSIGHT_GAME_1_44_1</DefineConstants>
     <NuGetPackageRoot Condition="'$(NuGetPackageRoot)' == '' and '$(NUGET_PACKAGES)' != ''">$(NUGET_PACKAGES)/</NuGetPackageRoot>
     <NuGetPackageRoot Condition="'$(NuGetPackageRoot)' == ''">$(UserProfile)/.nuget/packages/</NuGetPackageRoot>
     <CecilPath Condition="'$(CecilPath)' == ''">$(NuGetPackageRoot)mono.cecil/0.11.6/lib/netstandard2.0/Mono.Cecil.dll</CecilPath>

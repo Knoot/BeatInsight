@@ -29,13 +29,15 @@ var late=StartDelayed(delayed);
 await delayed.ClearAsync();Collect();
 Check(late.Request.IsAlive,"A running non-cooperative load must retain its request until completion");
 ReleaseDelayed();await late.Work;
-Collect();Check(!late.Request.IsAlive,"Completed canceled load retained its request");
+int delayedDrainCollections=await CollectAfterCompletion(late.Request);
+Check(!late.Request.IsAlive,"Completed canceled load retained its request after bounded completion drain");
 delayed.Dispose();GC.KeepAlive(delayed);
 
 Console.WriteLine(JsonSerializer.Serialize(new {checks,replacements=5000,canceledRequests=1000,
     retainedRequestsAndResults=references.Count(r=>r.IsAlive)+canceled.Count(r=>r.IsAlive),
     managedHeapBytes=new {baseline,afterChurn,afterCancellation,final=Collect()},
-    scope="Managed request/result/event ownership only; native Unity objects require game profiling"},new JsonSerializerOptions {WriteIndented=true}));
+    delayedDrainCollections,
+    scope="Managed request/result/event ownership only; canceled delayed completion may still be unwinding its completing thread, so collection checks allow up to two seconds of bounded drain; persistent roots still fail; native Unity objects require game profiling"},new JsonSerializerOptions {WriteIndented=true}));
 
 [MethodImpl(MethodImplOptions.NoInlining)]
 static WeakReference[] Churn(SelectionCoordinator<Payload,Payload> coordinator,int count)
@@ -78,6 +80,21 @@ static (WeakReference Request,Task Work) StartDelayed(SelectionCoordinator<Paylo
 }
 static Task<Payload> DelayedLoad(Payload request)=>DelayGate.Wait(request);
 static void ReleaseDelayed()=>DelayGate.Release();
+
+static async Task<int> CollectAfterCompletion(WeakReference reference)
+{
+    // Await may resume inline inside the completing Task's continuation stack.
+    // That stack is allowed to keep the request until it unwinds; it is not a
+    // persistent coordinator root. Do not change/dispose the coordinator here.
+    long started=System.Diagnostics.Stopwatch.GetTimestamp();int collections=0;
+    do
+    {
+        Collect();collections++;
+        if(!reference.IsAlive)return collections;
+        await Task.Delay(10).ConfigureAwait(false);
+    }while((System.Diagnostics.Stopwatch.GetTimestamp()-started)/(double)System.Diagnostics.Stopwatch.Frequency<2);
+    return collections;
+}
 
 [MethodImpl(MethodImplOptions.NoInlining)]
 static long Collect()

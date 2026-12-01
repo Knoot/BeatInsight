@@ -1,0 +1,16 @@
+{
+  "maps": [
+    {
+      "Folder": "46e6c (Don't Care Crown - MadChase)",
+      "Difficulty": "ExpertPlus",
+      "Characteristic": "Lawless",
+      "File": "ExpertPlusLawless.dat"
+    },
+    {
+      "Folder": "51134 (Playground - MadChase)",
+      "Characteristic": "Lawless",
+      "Difficulty": "ExpertPlus",
+      "File": "ExpertPlusLawless.dat"
+    }
+  ]
+}

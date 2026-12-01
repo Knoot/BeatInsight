@@ -11,17 +11,12 @@ namespace BeatInsight.Compare;
 
 static class NoodleWallInteractionChecks
 {
-    delegate bool SelectWall(object data,ref Bounds bounds);
-    public static object Run(string gameRoot,string? mapFolder=null)
+    internal delegate bool SelectWall(object data,ref Bounds bounds);
+    internal static SelectWall CreateSelector(string gameRoot)
     {
-        foreach(var pin in new[]{("NoodleExtensions","FE50124E33631EED7ECB78EA1A19BB7EA64CC12974B0298DAD991672C2ABDA95"),
-            ("CustomJSONData","4F9F8EFD8012159D8995B6D936E3C21B6AA6A35E319686FA3E9B04C2B6331F7C"),
-            ("Heck","9E5163F09E122713543FB69F89799D1121FB712820E6B4350F7A30C5D790793C")})
-            if(Comparison.HashFile(Path.Combine(gameRoot,"Plugins",pin.Item1+".dll"))!=pin.Item2)throw new InvalidDataException("Reinspect changed wall interaction consumer");
-        GameLoader.Load(gameRoot,"""{"version":"3.3.0","colorNotes":[]}""",120,noodleExtensions:true);
+        if(Comparison.HashFile(Path.Combine(gameRoot,"Plugins/NoodleExtensions.dll")) is not ("FE50124E33631EED7ECB78EA1A19BB7EA64CC12974B0298DAD991672C2ABDA95" or "27AEA38F44F70D3E0EC4A1893E958BCC2FE3F5E4C6247FE780B331CB4C1F8B89"))throw new InvalidDataException("Reinspect changed wall interaction selector");
         const BindingFlags flags=BindingFlags.Instance|BindingFlags.Public|BindingFlags.NonPublic;
         var noodle=AssemblyLoadContext.Default.LoadFromAssemblyName(new AssemblyName("NoodleExtensions"));
-        var custom=AssemblyLoadContext.Default.LoadFromAssemblyName(new AssemblyName("CustomJSONData"));
         var dataType=noodle.GetType("NoodleExtensions.NoodleObjectData",true)!;
         using var module=ModuleDefinition.ReadModule(Path.Combine(gameRoot,"Plugins/NoodleExtensions.dll"));
         var postfix=module.Types.Single(t=>t.Name=="ObstacleInitNoodlifier").Methods.Single(m=>m.Name=="Postfix");
@@ -59,7 +54,21 @@ static class NoodleWallInteractionChecks
         }
         il.MarkLabel(active);il.Emit(OpCodes.Ldc_I4_1);il.Emit(OpCodes.Ret);
         il.MarkLabel(ignored);il.Emit(OpCodes.Ldc_I4_0);il.Emit(OpCodes.Ret);
-        var select=(SelectWall)dynamic.CreateDelegate(typeof(SelectWall));
+        return(SelectWall)dynamic.CreateDelegate(typeof(SelectWall));
+    }
+    public static object Run(string gameRoot,string? mapFolder=null)
+    {
+        foreach(var pin in new[]{("NoodleExtensions","FE50124E33631EED7ECB78EA1A19BB7EA64CC12974B0298DAD991672C2ABDA95"),
+            ("CustomJSONData","4F9F8EFD8012159D8995B6D936E3C21B6AA6A35E319686FA3E9B04C2B6331F7C"),
+            ("Heck","9E5163F09E122713543FB69F89799D1121FB712820E6B4350F7A30C5D790793C")})
+            if(Comparison.HashFile(Path.Combine(gameRoot,"Plugins",pin.Item1+".dll")) is var hash&&hash!=pin.Item2&&
+                !(pin.Item1=="NoodleExtensions"&&hash=="27AEA38F44F70D3E0EC4A1893E958BCC2FE3F5E4C6247FE780B331CB4C1F8B89")&&
+                !(pin.Item1=="Heck"&&hash=="B34D376D364D0F94ED4B53147C9DEDE1E4A9FE77880EA76B2EB0BA72B2A91DE4"))throw new InvalidDataException("Reinspect changed wall interaction consumer");
+        GameLoader.Load(gameRoot,"""{"version":"3.3.0","colorNotes":[]}""",120,noodleExtensions:true);
+        const BindingFlags flags=BindingFlags.Instance|BindingFlags.Public|BindingFlags.NonPublic;
+        var noodle=AssemblyLoadContext.Default.LoadFromAssemblyName(new AssemblyName("NoodleExtensions"));
+        var custom=AssemblyLoadContext.Default.LoadFromAssemblyName(new AssemblyName("CustomJSONData"));
+        var select=CreateSelector(gameRoot);
         var metadataType=custom.GetType("CustomJSONData.CustomBeatmap.CustomData",true)!;
         var obstacleCtor=custom.GetType("CustomJSONData.CustomBeatmap.CustomObstacleData",true)!.GetConstructors().Single();
         var parsedCtor=noodle.GetType("NoodleExtensions.NoodleObstacleData",true)!.GetConstructors(flags).Single();var cp=parsedCtor.GetParameters();

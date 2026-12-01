@@ -9,6 +9,11 @@ try
 {
     if(args.Length==1&&args[0]=="--local-artifacts-root"){Console.WriteLine(BeatInsight.Tooling.LocalArtifacts.Root);return 0;}
     if(args.Length==1&&args[0]=="--profile-version"){Console.WriteLine(LocalMap.AnalysisProfileVersion);return 0;}
+    if(args.Length==2&&args[0]=="--jump-settings-identity")
+    {
+        var settings=JsonConvert.DeserializeObject<JumpSettingsSnapshot>(File.ReadAllText(args[1]))??throw new InvalidDataException("Jump settings must be an object");
+        Console.WriteLine(settings.CacheIdentity);return 0;
+    }
     if(args.Length==2&&args[0]=="--check-ordinary-warning-cost")
     {
         var report=OrdinaryWarningCostChecks.Run();
@@ -50,23 +55,163 @@ try
     }
     if(args.Length == 0) throw new ArgumentException("Supply gameRoot as the first argument.");
     string gameRoot = Path.GetFullPath(args[0]);
-    if(args.Length>1&&args[1] is "--audit-noodle-global-chain-rows" or "--audit-noodle-global-rows" or "--check-noodle-combined-density" or "--check-noodle-installer" or "--check-native-field-accessors" or "--check-heck-native-accessors" or "--check-heck-native-chains")NativeFieldAccessorChecks.Initialize(gameRoot);
-    bool visualTracks=args.Length>1&&args[1]=="--check-noodle-visual-tracks";
-    bool globalRows=args.Length>1&&args[1] is "--audit-noodle-global-rows" or "--audit-noodle-global-chain-rows";
-    MappingNativeRuntime.Initialize(gameRoot,globalRows||visualTracks||args.Length>1&&args[1] is "--check-noodle-copy-mirror" or "--check-noodle-custom-loader" or "--check-noodle-row-loader" or "--check-noodle-wall-intervals" or "--check-noodle-combined-density" or "--check-noodle-arc-density" or "--check-noodle-admitted-arcs" or "--check-noodle-admitted-chains" or "--check-noodle-row-copy" or "--check-noodle-copy-chains" or "--check-heck-map" or "--check-heck-copy" or "--check-heck-native-accessors" or "--check-heck-chains" or "--check-heck-native-chains",
-        globalRows||visualTracks||args.Length>1&&args[1] is "--check-noodle-row-loader" or "--check-noodle-wall-intervals" or "--check-noodle-combined-density" or "--check-noodle-arc-density" or "--check-noodle-admitted-arcs" or "--check-noodle-admitted-chains" or "--check-noodle-row-copy" or "--check-noodle-copy-chains" or "--check-heck-map" or "--check-heck-copy" or "--check-heck-native-accessors" or "--check-heck-chains" or "--check-heck-native-chains",
-        args.Length>1&&args[1] is "--check-noodle-row-copy" or "--check-noodle-copy-chains" or "--check-heck-copy" or "--check-heck-native-accessors" or "--check-heck-chains" or "--check-heck-native-chains",
-        visualTracks||args.Length>1&&args[1] is "--check-heck-map" or "--check-heck-copy" or "--check-heck-native-accessors" or "--check-heck-chains" or "--check-heck-native-chains");
+    if(args.Length>1&&args[1] is "--audit-chroma-v2-registration" or "--audit-noodle-v3-player-inventory" or "--audit-noodle-v2-player-motion" or "--audit-noodle-v2-player-clocks" or "--audit-noodle-v2-player-rows" or "--check-noodle-inert-bomb-tracks" or "--audit-noodle-track-scale-rows" or "--audit-noodle-empty-notes" or "--check-noodle-constant-scale" or "--audit-noodle-vertical-pairs" or "--audit-noodle-player-rows" or "--check-custom-v2-timing" or "--audit-noodle-global-chain-rows" or "--audit-noodle-global-rows" or "--audit-noodle-unit-scale-rows" or "--check-noodle-arc-animation-rows" or "--check-noodle-combined-density" or "--check-noodle-installer" or "--check-native-field-accessors" or "--check-heck-native-accessors" or "--check-heck-native-chains")NativeFieldAccessorChecks.Initialize(gameRoot);
+    bool visualTracks=args.Length>1&&args[1] is "--audit-chroma-v2-registration" or "--audit-noodle-v3-player-inventory" or "--audit-noodle-v2-player-motion" or "--audit-noodle-v2-player-clocks" or "--audit-noodle-v2-player-rows" or "--check-noodle-inert-bomb-tracks" or "--audit-noodle-track-scale-rows" or "--audit-noodle-empty-notes" or "--audit-noodle-vertical-pairs" or "--audit-noodle-player-rows" or "--check-noodle-visual-tracks" or "--check-noodle-empty-track-events" or "--check-noodle-v2-saved-events" or "--check-noodle-arc-data-isolation";
+    bool horizontalWalls=args.Length>1&&args[1]=="--check-noodle-horizontal-walls";
+    bool globalRows=args.Length>1&&args[1] is "--check-noodle-constant-scale" or "--audit-noodle-unit-scale-rows" or "--audit-noodle-global-rows" or "--audit-noodle-global-chain-rows" or "--check-noodle-arc-animation-rows";
+    MappingNativeRuntime.Initialize(gameRoot,globalRows||visualTracks||horizontalWalls||args.Length>1&&args[1] is "--check-custom-v2-timing" or "--check-noodle-copy-mirror" or "--check-noodle-custom-loader" or "--check-noodle-row-loader" or "--check-noodle-wall-intervals" or "--check-noodle-combined-density" or "--check-noodle-arc-density" or "--check-noodle-admitted-arcs" or "--check-noodle-admitted-chains" or "--check-noodle-row-copy" or "--check-noodle-copy-chains" or "--check-heck-map" or "--check-heck-copy" or "--check-heck-native-accessors" or "--check-heck-chains" or "--check-heck-native-chains",
+        globalRows||visualTracks||horizontalWalls||args.Length>1&&args[1] is "--check-noodle-row-loader" or "--check-noodle-wall-intervals" or "--check-noodle-combined-density" or "--check-noodle-arc-density" or "--check-noodle-admitted-arcs" or "--check-noodle-admitted-chains" or "--check-noodle-row-copy" or "--check-noodle-copy-chains" or "--check-heck-map" or "--check-heck-copy" or "--check-heck-native-accessors" or "--check-heck-chains" or "--check-heck-native-chains",
+        horizontalWalls||args.Length>1&&args[1] is "--check-noodle-row-copy" or "--check-noodle-copy-chains" or "--check-heck-copy" or "--check-heck-native-accessors" or "--check-heck-chains" or "--check-heck-native-chains",
+        visualTracks||horizontalWalls||args.Length>1&&args[1] is "--check-environment-filter" or "--check-heck-map" or "--check-heck-copy" or "--check-heck-native-accessors" or "--check-heck-chains" or "--check-heck-native-chains");
+    if(args.Length==3&&args[1]=="--check-environment-filter")
+    {
+        var report=EnvironmentFilterChecks.Run();
+        File.WriteAllText(args[2],JsonConvert.SerializeObject(report,Formatting.Indented));
+        return JObject.FromObject(report)["failed"]!.Value<int>()==0?0:2;
+    }
     var oracle = new OriginalOracle(gameRoot);
+    if(args.Length==3&&args[1]=="--check-noodle-arc-data-isolation")
+    {
+        var report=NoodleCustomLoaderChecks.Run(gameRoot,noodleRows:true,heckMap:true,arcDataIsolation:true);
+        File.WriteAllText(args[2],JsonConvert.SerializeObject(report,Formatting.Indented));
+        return JObject.FromObject(report)["failed"]!.Value<int>()==0?0:2;
+    }
+    if(args.Length==3&&args[1]=="--check-noodle-arc-consumers")
+    {
+        var report=NoodleArcConsumerChecks.Run(gameRoot);
+        File.WriteAllText(args[2],JsonConvert.SerializeObject(report,Formatting.Indented));
+        return JObject.FromObject(report)["failed"]!.Value<int>()==0?0:2;
+    }
+    if(args.Length==4&&args[1]=="--check-noodle-arc-animation-rows")
+    {
+        var report=NoodleCustomLoaderChecks.Run(gameRoot,noodleRows:true,arcAnimationInventory:args[3]);
+        File.WriteAllText(args[2],JsonConvert.SerializeObject(report,Formatting.Indented));
+        return JObject.FromObject(report)["failed"]!.Value<int>()==0?0:2;
+    }
+    if(args.Length==3&&args[1]=="--check-noodle-arc-init")
+    {
+        var report=NoodleArcInitChecks.Run(gameRoot);
+        File.WriteAllText(args[2],JsonConvert.SerializeObject(report,Formatting.Indented));
+        return JObject.FromObject(report)["failed"]!.Value<int>()==0?0:2;
+    }
+    if(args.Length==3&&args[1]=="--check-noodle-arc-head")
+    {
+        var report=NoodleArcHeadChecks.Run(gameRoot);
+        File.WriteAllText(args[2],JsonConvert.SerializeObject(report,Formatting.Indented));
+        return JObject.FromObject(report)["failed"]!.Value<int>()==0?0:2;
+    }
+    if(args.Length==3&&args[1]=="--check-noodle-v2-saved-events")
+    {
+        var report=NoodleCustomLoaderChecks.Run(gameRoot,noodleRows:true,heckMap:true,v2SavedEvents:true);
+        File.WriteAllText(args[2],JsonConvert.SerializeObject(report,Formatting.Indented));
+        return JObject.FromObject(report)["failed"]!.Value<int>()==0?0:2;
+    }
+    if(args.Length==3&&args[1]=="--check-noodle-empty-track-events")
+    {
+        var report=NoodleCustomLoaderChecks.Run(gameRoot,noodleRows:true,heckMap:true,emptyTrackEvents:true);
+        File.WriteAllText(args[2],JsonConvert.SerializeObject(report,Formatting.Indented));
+        return JObject.FromObject(report)["failed"]!.Value<int>()==0?0:2;
+    }
+    if(args.Length is 3 or 4&&args[1] is "--check-noodle-arc-clock" or "--check-noodle-arc-pose")
+    {
+        if(args[1]=="--check-noodle-arc-pose"&&args.Length!=4)throw new ArgumentException("Arc pose checks require a real map inventory");
+        var report=NoodleArcClockChecks.Run(gameRoot,args.Length==4?args[3]:null,pose:args[1]=="--check-noodle-arc-pose");
+        File.WriteAllText(args[2],JsonConvert.SerializeObject(report,Formatting.Indented));
+        return JObject.FromObject(report)["failed"]!.Value<int>()==0?0:2;
+    }
+    if(args.Length==4&&horizontalWalls)
+    {
+        var report=NoodleCustomLoaderChecks.Run(gameRoot,noodleRows:true,heckMap:true,horizontalWallInventory:args[3]);
+        File.WriteAllText(args[2],JsonConvert.SerializeObject(report,Formatting.Indented));
+        return JObject.FromObject(report)["failed"]!.Value<int>()==0?0:2;
+    }
     if(args.Length==4&&args[1]=="--audit-noodle-global-chain-rows")
     {
         var report=NoodleCustomLoaderChecks.Run(gameRoot,noodleRows:true,globalRowsInventory:args[3],globalChainRows:true);
         File.WriteAllText(args[2],JsonConvert.SerializeObject(report,Formatting.Indented));
         return JObject.FromObject(report)["failed"]!.Value<int>()==0?0:2;
     }
+    if(args.Length==3&&args[1]=="--check-noodle-inert-bomb-tracks")
+    {
+        var report=NoodleCustomLoaderChecks.Run(gameRoot,noodleRows:true,inertBombTracks:true);
+        File.WriteAllText(args[2],JsonConvert.SerializeObject(report,Formatting.Indented));
+        return JObject.FromObject(report)["failed"]!.Value<int>()==0?0:2;
+    }
+    if(args.Length==4&&args[1]=="--audit-noodle-track-scale-rows")
+    {
+        var report=NoodleCustomLoaderChecks.Run(gameRoot,noodleRows:true,trackScaleInventory:args[3]);
+        File.WriteAllText(args[2],JsonConvert.SerializeObject(report,Formatting.Indented));
+        return JObject.FromObject(report)["failed"]!.Value<int>()==0?0:2;
+    }
+    if(args.Length==4&&args[1]=="--audit-noodle-empty-notes")
+    {
+        var report=NoodleCustomLoaderChecks.Run(gameRoot,noodleRows:true,emptyNotesInventory:args[3]);
+        File.WriteAllText(args[2],JsonConvert.SerializeObject(report,Formatting.Indented));
+        return JObject.FromObject(report)["failed"]!.Value<int>()==0?0:2;
+    }
+    if(args.Length==3&&args[1]=="--check-noodle-constant-scale")
+    {
+        var report=NoodleCustomLoaderChecks.Run(gameRoot,noodleRows:true,constantScaleConsumption:true);
+        File.WriteAllText(args[2],JsonConvert.SerializeObject(report,Formatting.Indented));
+        return JObject.FromObject(report)["failed"]!.Value<int>()==0?0:2;
+    }
+    if(args.Length==4&&args[1]=="--audit-noodle-vertical-pairs")
+    {
+        var report=NoodleCustomLoaderChecks.Run(gameRoot,noodleRows:true,heckMap:true,verticalPairsInventory:args[3]);
+        File.WriteAllText(args[2],JsonConvert.SerializeObject(report,Formatting.Indented));
+        return JObject.FromObject(report)["failed"]!.Value<int>()==0?0:2;
+    }
+    if(args.Length==4&&args[1]=="--audit-chroma-v2-registration")
+    {
+        var report=NoodleCustomLoaderChecks.Run(gameRoot,noodleRows:true,heckMap:true,chromaV2Inventory:args[3]);
+        File.WriteAllText(args[2],JsonConvert.SerializeObject(report,Formatting.Indented));
+        return JObject.FromObject(report)["failed"]!.Value<int>()==0?0:2;
+    }
+    if(args.Length==4&&args[1]=="--audit-noodle-v3-player-inventory")
+    {
+        var report=NoodleCustomLoaderChecks.Run(gameRoot,noodleRows:true,heckMap:true,v3PlayerInventory:args[3]);
+        File.WriteAllText(args[2],JsonConvert.SerializeObject(report,Formatting.Indented));
+        return JObject.FromObject(report)["failed"]!.Value<int>()==0?0:2;
+    }
+    if(args.Length==4&&args[1]=="--audit-noodle-v2-player-motion")
+    {
+        var report=NoodleCustomLoaderChecks.Run(gameRoot,noodleRows:true,heckMap:true,v2PlayerMotionInventory:args[3]);
+        File.WriteAllText(args[2],JsonConvert.SerializeObject(report,Formatting.Indented));
+        return JObject.FromObject(report)["failed"]!.Value<int>()==0?0:2;
+    }
+    if(args.Length==4&&args[1]=="--audit-noodle-v2-player-clocks")
+    {
+        var report=NoodleCustomLoaderChecks.Run(gameRoot,noodleRows:true,heckMap:true,v2PlayerClockInventory:args[3]);
+        File.WriteAllText(args[2],JsonConvert.SerializeObject(report,Formatting.Indented));
+        return JObject.FromObject(report)["failed"]!.Value<int>()==0?0:2;
+    }
+    if(args.Length==4&&args[1]=="--audit-noodle-v2-player-rows")
+    {
+        var report=NoodleCustomLoaderChecks.Run(gameRoot,noodleRows:true,heckMap:true,v2PlayerInventory:args[3]);
+        File.WriteAllText(args[2],JsonConvert.SerializeObject(report,Formatting.Indented));
+        return JObject.FromObject(report)["failed"]!.Value<int>()==0?0:2;
+    }
+    if(args.Length==4&&args[1]=="--audit-noodle-player-rows")
+    {
+        var report=NoodleCustomLoaderChecks.Run(gameRoot,noodleRows:true,heckMap:true,playerRowsInventory:args[3]);
+        File.WriteAllText(args[2],JsonConvert.SerializeObject(report,Formatting.Indented));
+        return JObject.FromObject(report)["failed"]!.Value<int>()==0?0:2;
+    }
+    if(args.Length==4&&args[1]=="--audit-noodle-unit-scale-rows")
+    {
+        var report=NoodleCustomLoaderChecks.Run(gameRoot,noodleRows:true,globalRowsInventory:args[3],unitScaleRows:true);
+        File.WriteAllText(args[2],JsonConvert.SerializeObject(report,Formatting.Indented));
+        return JObject.FromObject(report)["failed"]!.Value<int>()==0?0:2;
+    }
     if(args.Length==4&&args[1]=="--audit-noodle-global-rows")
     {
         var report=NoodleCustomLoaderChecks.Run(gameRoot,noodleRows:true,globalRowsInventory:args[3]);
+        File.WriteAllText(args[2],JsonConvert.SerializeObject(report,Formatting.Indented));
+        return JObject.FromObject(report)["failed"]!.Value<int>()==0?0:2;
+    }
+    if(args.Length is 3 or 4&&args[1]=="--check-noodle-inert-walls")
+    {
+        var report=NoodleInertWallChecks.Run(gameRoot,args.Length==4?args[3]:null);
         File.WriteAllText(args[2],JsonConvert.SerializeObject(report,Formatting.Indented));
         return JObject.FromObject(report)["failed"]!.Value<int>()==0?0:2;
     }
@@ -289,9 +434,9 @@ try
         File.WriteAllText(args[2],JsonConvert.SerializeObject(report,Formatting.Indented));
         return JObject.FromObject(report)["failed"]!.Value<int>()==0?0:2;
     }
-    if(args.Length==3&&args[1]=="--check-noodle-bounce")
+    if(args.Length==3&&args[1] is "--check-noodle-bounce" or "--check-noodle-circular-easing" or "--check-noodle-cubic-easing")
     {
-        var report=NoodleBounceChecks.Run(gameRoot);
+        var report=NoodleBounceChecks.Run(gameRoot,args[1]=="--check-noodle-bounce"?"Bounce":args[1]=="--check-noodle-cubic-easing"?"Cubic":"Circ");
         File.WriteAllText(args[2],JsonConvert.SerializeObject(report,Formatting.Indented));
         return JObject.FromObject(report)["failed"]!.Value<int>()==0?0:2;
     }
@@ -445,6 +590,18 @@ try
         File.WriteAllText(args[2],JsonConvert.SerializeObject(report,Formatting.Indented));
         return JObject.FromObject(report)["failed"]!.Value<int>()==0?0:2;
     }
+    if((args.Length==3||args.Length==4)&&args[1]=="--check-custom-v2-timing")
+    {
+        var report=CustomV2TimingChecks.Run(oracle,gameRoot,args[2],args.Length==4?args[3]:null);
+        File.WriteAllText(args[2],JsonConvert.SerializeObject(report,Formatting.Indented));
+        return JObject.FromObject(report)["failed"]!.Value<int>()==0?0:2;
+    }
+    if(args.Length==3&&args[1]=="--check-legacy-format-routing")
+    {
+        var report=LegacyFormatRoutingChecks.Run(gameRoot);
+        File.WriteAllText(args[2],JsonConvert.SerializeObject(report,Formatting.Indented));
+        return JObject.FromObject(report)["failed"]!.Value<int>()==0?0:2;
+    }
     if((args.Length==3||args.Length==4)&&args[1]=="--check-rare-formats")
     {
         var report=RareFormatChecks.Run(oracle,gameRoot,args[2],args.Length==4?args[3]:null);
@@ -515,8 +672,13 @@ try
         foreach(var job in jobs){int code=RunCase(oracle,gameRoot,job["request"],job["result"]);if(code!=0&&code!=3)failed++;}
         return failed==0?0:2;
     }
-    if (args.Length != 4 || args[1] is not ("--case" or "--case-with-menu")) throw new ArgumentException("Usage: <gameRoot> --case|--case-with-menu <request.json> <result.json> OR --batch <jobs.json> OR --self-test");
-    return RunCase(oracle,gameRoot,args[2],args[3],args[1]=="--case-with-menu");
+    bool menuMode=args.Length>=4&&args[1]=="--case-with-menu";
+    bool customTiming=menuMode&&args[^1]=="--custom-v2-timing";
+    int positional=args.Length-(customTiming?1:0);
+    if ((!menuMode&&(args.Length!=4||args[1]!="--case"))||(menuMode&&positional is not (4 or 5)))
+        throw new ArgumentException("Usage: <gameRoot> --case|--case-with-menu <request.json> <result.json> [menu-jump-settings.json] [--custom-v2-timing]; optional context arguments apply to menu only");
+    var menuJump=menuMode&&positional==5?JsonConvert.DeserializeObject<JumpSettingsSnapshot>(File.ReadAllText(args[4]))??throw new InvalidDataException("Jump settings must be an object"):null;
+    return RunCase(oracle,gameRoot,args[2],args[3],menuMode,menuJump,customTiming?LegacyV2TimingPolicy.CustomSaveData:LegacyV2TimingPolicy.NativeDefault);
 }
 catch (Exception e) { Console.Error.WriteLine(e); return 5; }
 
@@ -529,13 +691,15 @@ static object[] KnownDefects(LoadedMap map,int excluded)
     return defects.ToArray();
 }
 
-static int RunCase(OriginalOracle oracle,string gameRoot,string requestPath,string resultPath,bool includeMenu=false)
+static int RunCase(OriginalOracle oracle,string gameRoot,string requestPath,string resultPath,bool includeMenu=false,JumpSettingsSnapshot? menuJump=null,LegacyV2TimingPolicy menuTiming=LegacyV2TimingPolicy.NativeDefault)
 {
     var request = JsonConvert.DeserializeObject<MapCase>(File.ReadAllText(requestPath))!;
+    var infoBefore=SourceContextObservation.InfoDigest(request.Folder);
     int Save(object value,int code)
     {
         var saved=JObject.FromObject(value);
-        if(includeMenu)saved["menu"]=JObject.FromObject(MenuReportSnapshot.Create(request));
+        if(includeMenu)saved["menu"]=JObject.FromObject(MenuReportSnapshot.Create(request,menuJump,menuTiming));
+        saved["sourceContext"]=JObject.FromObject(SourceContextObservation.Complete(infoBefore,SourceContextObservation.InfoDigest(request.Folder)));
         File.WriteAllText(resultPath,JsonConvert.SerializeObject(saved,Formatting.Indented));
         Console.WriteLine(JsonConvert.SerializeObject(new {result=Path.GetFileName(resultPath),exitCode=code}));
         return code;

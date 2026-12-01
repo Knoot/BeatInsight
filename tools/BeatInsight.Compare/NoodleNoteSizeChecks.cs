@@ -11,7 +11,7 @@ static class NoodleNoteSizeChecks
     public static object Run(string gameRoot)
     {
         string path=Path.Combine(gameRoot,"Plugins/NoodleExtensions.dll");
-        if(Comparison.HashFile(path)!="FE50124E33631EED7ECB78EA1A19BB7EA64CC12974B0298DAD991672C2ABDA95")
+        if(Comparison.HashFile(path) is not ("FE50124E33631EED7ECB78EA1A19BB7EA64CC12974B0298DAD991672C2ABDA95" or "27AEA38F44F70D3E0EC4A1893E958BCC2FE3F5E4C6247FE780B331CB4C1F8B89"))
             throw new InvalidDataException("Reinspect changed note size consumer");
         using var module=ModuleDefinition.ReadModule(path);
         IEnumerable<TypeDefinition> All(TypeDefinition t)=>new[]{t}.Concat(t.NestedTypes.SelectMany(All));

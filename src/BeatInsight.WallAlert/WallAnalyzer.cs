@@ -2,6 +2,7 @@ using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 
 namespace BeatInsight.WallAlert
 {
@@ -18,27 +19,28 @@ namespace BeatInsight.WallAlert
                 && OccupiesUpperRows(LoadedLayer((int)obstacle.lineLayer), obstacle.height);
         }
 
-        public static WallAnalysis AnalyzeCrouchWalls(string beatmapJson, float beatsPerMinute,bool preserveExtendedLayers=false)
+        public static WallAnalysis AnalyzeCrouchWalls(string beatmapJson, float beatsPerMinute,bool preserveExtendedLayers=false,CancellationToken token=default)
         {
+            token.ThrowIfCancellationRequested();
             if (string.IsNullOrWhiteSpace(beatmapJson))
             {
                 return WallAnalysis.Empty;
             }
 
-            var root = JObject.Parse(beatmapJson);
+            var root = BeatInsight.Internal.CancellationJson.Parse(beatmapJson,token);
             var beatmapFormatVersion = ReadBeatmapFormatVersion(root);
-            var parts = ReadCrouchWallParts(root,preserveExtendedLayers);
+            var parts = ReadCrouchWallParts(root,preserveExtendedLayers,token);
             if (parts.Count == 0)
             {
                 return new WallAnalysis(beatmapFormatVersion, Enumerable.Empty<string>());
             }
 
-            var crouchWallBeats = FindCrouchWallGroups(parts);
+            var crouchWallBeats = FindCrouchWallGroups(parts,token);
 
             return new WallAnalysis(beatmapFormatVersion, crouchWallBeats.Select(beat => FormatBeatTime(beat, beatsPerMinute)));
         }
 
-        private static List<CrouchWallPart> ReadCrouchWallParts(JObject root,bool preserveExtendedLayers)
+        private static List<CrouchWallPart> ReadCrouchWallParts(JObject root,bool preserveExtendedLayers,CancellationToken token)
         {
             var obstacles = root["_obstacles"] ?? root["obstacles"];
             if (obstacles == null)
@@ -50,6 +52,7 @@ namespace BeatInsight.WallAlert
             var obstacleData = root["obstaclesData"] as JArray;
             foreach (var obstacle in obstacles)
             {
+                token.ThrowIfCancellationRequested();
                 if (obstacleData != null)
                 {
                     var index = obstacle["i"]?.Value<int?>() ?? 0;
@@ -164,7 +167,7 @@ namespace BeatInsight.WallAlert
             return layer == 1 ? 3 : 5;
         }
 
-        private static IEnumerable<float> FindCrouchWallGroups(IEnumerable<CrouchWallPart> parts)
+        private static IEnumerable<float> FindCrouchWallGroups(IEnumerable<CrouchWallPart> parts,CancellationToken token)
         {
             var orderedParts = parts.OrderBy(part => part.StartBeat).ToArray();
             var startBeats = orderedParts
@@ -176,7 +179,8 @@ namespace BeatInsight.WallAlert
 
             foreach (var beat in startBeats)
             {
-                if (!HasCrouchCenterCoverage(orderedParts, beat))
+                token.ThrowIfCancellationRequested();
+                if (!HasCrouchCenterCoverage(orderedParts, beat,token))
                 {
                     continue;
                 }
@@ -232,7 +236,7 @@ namespace BeatInsight.WallAlert
             return IsCrouchWall(obstacle) && LoadedLayer((int)obstacle.lineLayer) > 0;
         }
 
-        private static bool HasCrouchCenterCoverage(IEnumerable<CrouchWallPart> parts, float beat)
+        private static bool HasCrouchCenterCoverage(IEnumerable<CrouchWallPart> parts, float beat,CancellationToken token)
         {
             const int rowCount = 3;
             const int columnCount = 4;
@@ -240,6 +244,7 @@ namespace BeatInsight.WallAlert
 
             foreach (var part in parts)
             {
+                token.ThrowIfCancellationRequested();
                 if (part.StartBeat > beat || part.EndBeat + CrouchWallCoverageToleranceBeats < beat)
                 {
                     continue;

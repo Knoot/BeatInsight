@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 
 namespace BeatInsight.WallAlert
 {
@@ -25,10 +26,14 @@ namespace BeatInsight.WallAlert
             {Index=index;Beat=wall.Beat;End=wall.EndBeat;Left=left;Right=right;Bottom=bottom;}
         }
         public static int[] Build(IReadOnlyList<SquatWallData> walls,float minimumTime=float.NegativeInfinity)
+            =>BuildCancelable(walls,minimumTime,default);
+        public static int[] BuildCancelable(IReadOnlyList<SquatWallData> walls,float minimumTime,CancellationToken token)
         {
+            token.ThrowIfCancellationRequested();
             var parts=new List<Part>();
             for(int i=0;i<walls.Count;i++)
             {
+                token.ThrowIfCancellationRequested();
                 var wall=walls[i];
                 if(!float.IsFinite(wall.Time)||!(wall.Time>=minimumTime)||!float.IsFinite(wall.Beat)||!float.IsFinite(wall.EndBeat)||wall.EndBeat<wall.Beat)continue;
                 long bottom=MappingWallAnalysis.Layer(wall.Layer),top=bottom+MappingWallAnalysis.Size(wall.Height),
@@ -40,12 +45,14 @@ namespace BeatInsight.WallAlert
             float previous=float.MinValue;
             foreach(var candidate in ordered.Where(p=>p.Bottom>0).GroupBy(p=>p.Beat).Select(g=>g.First()))
             {
+                token.ThrowIfCancellationRequested();
                 float beat=candidate.Beat;
                 active.RemoveAll(p=>p.End+WallAnalyzer.CrouchWallCoverageToleranceBeats<beat);
                 while(next<ordered.Length&&ordered[next].Beat<=beat)active.Add(ordered[next++]);
                 long covered=1000;
                 foreach(var part in active.Where(p=>p.End+WallAnalyzer.CrouchWallCoverageToleranceBeats>=beat).OrderBy(p=>p.Left))
                 {
+                    token.ThrowIfCancellationRequested();
                     if(part.Left>covered)break;
                     covered=Math.Max(covered,part.Right);
                 }
@@ -53,7 +60,7 @@ namespace BeatInsight.WallAlert
                 if(beat>previous+WallAnalyzer.CrouchWallSequenceToleranceBeats)triggers.Add(candidate.Index);
                 previous=beat;
             }
-            return triggers.ToArray();
+            token.ThrowIfCancellationRequested();return triggers.ToArray();
         }
     }
 

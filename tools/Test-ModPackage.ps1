@@ -4,6 +4,7 @@ param([Parameter(Mandatory)][string]$PackageDirectory,[string]$GameRoot,[string]
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'LocalSettings.ps1')
 $GameRoot=Get-BeatInsightSetting GameRoot $GameRoot
+$gameVersion=Get-BeatInsightGameVersion $GameRoot
 Add-Type -Path (Get-BeatInsightSetting CecilPath)
 $modules=[Collections.Generic.List[Mono.Cecil.ModuleDefinition]]::new()
 $resolver=[Mono.Cecil.DefaultAssemblyResolver]::new()
@@ -27,7 +28,9 @@ try {
     $bundled=$dataModels.Types|Where-Object Name -eq 'BeatmapLevelDataSO'
     if(@($bundled.Methods|Where-Object {$_.Name -eq 'get_songAudioClip' -and $_.IsPublic -and $_.ReturnType.FullName -eq 'UnityEngine.AudioClip'}).Count -ne 1){throw 'Bundled audio clip API changed.'}
     $levels=$dataModels.Types|Where-Object Name -eq 'BeatmapLevelsModel'
-    if(@($levels.Methods|Where-Object {$_.Name -eq 'GetBeatmapLevel' -and $_.IsPublic -and $_.Parameters.Count -eq 1 -and $_.Parameters[0].ParameterType.FullName -eq 'System.String' -and $_.ReturnType.FullName -eq 'BeatmapLevel'}).Count -ne 1){throw 'Bundled level lookup API changed.'}
+    $lookupParameters=if($gameVersion -eq '1.44.1'){2}else{1}
+    $lookup=@($levels.Methods|Where-Object {$_.Name -eq 'GetBeatmapLevel' -and $_.IsPublic -and $_.Parameters.Count -eq $lookupParameters -and $_.Parameters[0].ParameterType.FullName -eq 'System.String' -and $_.ReturnType.FullName -eq 'BeatmapLevel'})
+    if($lookup.Count -ne 1 -or ($lookupParameters -eq 2 -and ($lookup[0].Parameters[1].ParameterType.FullName -ne 'System.Boolean' -or !$lookup[0].Parameters[1].IsOptional -or $lookup[0].Parameters[1].Constant -ne $false))){throw 'Bundled level lookup API changed.'}
     $level=$dataModels.Types|Where-Object Name -eq 'BeatmapLevel'
     foreach($field in @('beatsPerMinute','songDuration','songTimeOffset')){
         if(@($level.Fields|Where-Object {$_.Name -eq $field -and $_.IsPublic -and $_.FieldType.FullName -eq 'System.Single'}).Count -ne 1){throw 'Bundled level metadata API changed.'}
@@ -36,8 +39,11 @@ try {
     if($resources.Count -ne 1){throw 'Expected one embedded BSIPA manifest.'}
     $reader=[IO.StreamReader]::new($resources[0].GetResourceStream())
     try {$manifest=$reader.ReadToEnd()|ConvertFrom-Json}finally{$reader.Dispose()}
-    if($manifest.id -ne 'BeatInsight' -or $manifest.gameVersion -ne '1.40.8' -or $manifest.version -ne '0.1.0'){throw 'Unexpected manifest identity or version.'}
-    if(!$manifest.dependsOn.BeatSaberMarkupLanguage){throw 'Menu rendering requires a declared BSML dependency.'}
+    $expectedManifest=Get-Content -LiteralPath (Join-Path (Split-Path $PSScriptRoot -Parent) 'src/BeatInsight.Mod/manifest.json') -Raw|ConvertFrom-Json
+    if($manifest.id -ne 'BeatInsight' -or $manifest.gameVersion -ne $gameVersion -or
+        [string]::IsNullOrWhiteSpace($expectedManifest.version) -or $manifest.version -ne $expectedManifest.version){throw 'Unexpected manifest identity or version; package must match the project manifest.'}
+    $expectedBsml=if($gameVersion -eq '1.44.1'){'^1.14.1'}else{'^1.12.5'}
+    if($manifest.dependsOn.BeatSaberMarkupLanguage -ne $expectedBsml){throw 'Menu rendering requires the tested BSML dependency for this game target.'}
     $settingsResource=@($plugin.Resources|Where-Object Name -eq 'BeatInsight.Mod.Settings.bsml')
     if($settingsResource.Count -ne 1){throw 'Missing embedded settings screen.'}
     $reader=[IO.StreamReader]::new($settingsResource[0].GetResourceStream())
@@ -77,7 +83,7 @@ try {
                 if([int]$targetName -ne 3){throw 'Only the explicitly validated constructor method type is supported.'}
                 $targetName='.ctor'
             }
-            $targetType=if($targetTypeName -eq 'PlayerData'){$dataModels.Types|Where-Object FullName -eq $targetTypeName}
+            $targetType=if($targetTypeName -in @('PlayerData','ColorSchemesSettings','OverrideEnvironmentSettings')){$dataModels.Types|Where-Object FullName -eq $targetTypeName}
                 elseif($targetTypeName -eq 'BeatSaberMarkupLanguage.GameplaySetup.GameplaySetup'){$bsml.Types|Where-Object FullName -eq $targetTypeName}
                 else{$main.Types|Where-Object FullName -eq $targetTypeName}
             $targets=@($targetType.Methods|Where-Object Name -eq $targetName)
@@ -100,7 +106,28 @@ try {
             $patches.Add(@{type=$targetTypeName;method=$targetName})
         }
     }
-    if($patches.Count -ne 18){throw 'Expected five gameplay/fingerprint, one seek, seven menu/settings and five squat callback/song/movement lifecycle patches.'}
+    $expectedPatches=if($gameVersion -eq '1.44.1'){26}else{18}
+    if($patches.Count -ne $expectedPatches){throw "Expected $expectedPatches gameplay/menu/settings/squat patches for $gameVersion."}
+    if($gameVersion -eq '1.44.1'){
+        foreach($contract in @(
+            'ColorSchemesSettings::set_overrideDefaultColors','ColorSchemesSettings::set_selectedColorSchemeId',
+            'ColorSchemesSettings::set_colorOverrideType','ColorSchemesSettings::SetColorSchemeForId',
+            'OverrideEnvironmentSettings::set_overrideEnvironments','OverrideEnvironmentSettings::SetEnvironmentInfoForType',
+            'PlayerData::set_colorSchemesSettings','PlayerData::set_overrideEnvironmentSettings')){
+            if(@($patches|Where-Object {($_.type+'::'+$_.method) -eq $contract}).Count -ne 1){throw "Missing palette mutation observer: $contract"}
+        }
+    }
+    $attemptPatch=$plugin.Types|Where-Object FullName -eq 'BeatInsight.Mod.AttemptStartPatch'
+    $attemptObserver=$attemptPatch.Methods|Where-Object Name -eq $(if($gameVersion -eq '1.44.1'){'Postfix'}else{'Prefix'})
+    if(!$attemptObserver -or ($gameVersion -eq '1.44.1' -and !($attemptObserver.CustomAttributes.AttributeType.FullName -contains 'HarmonyLib.HarmonyPostfix'))){throw 'Attempt capture must run after the new setup initializer has populated the selected map.'}
+    $captureType=$plugin.Types|Where-Object FullName -eq 'BeatInsight.Mod.RuntimeCapture'
+    $verifyBuild=$captureType.Methods|Where-Object Name -eq 'VerifyGameBuild'
+    $guardHashes=@($verifyBuild.Body.Instructions|Where-Object {$_.OpCode.Name -eq 'ldstr' -and $_.Operand -match '^[A-F0-9]{64}$'}|ForEach-Object {$_.Operand})
+    $runtimeHashes=@('Main.dll','DataModels.dll','GameplayCore.dll'|ForEach-Object {(Get-FileHash -LiteralPath (Join-Path $GameRoot ('Beat Saber_Data/Managed/'+$_))).Hash})
+    if($guardHashes.Count -ne 3 -or @(Compare-Object $guardHashes $runtimeHashes).Count){throw 'Compiled runtime assembly guards do not match this game build.'}
+    $formats=[Mono.Cecil.ModuleDefinition]::ReadModule((Join-Path $PackageDirectory 'Libs/BeatInsight.Formats.dll'));$modules.Add($formats)
+    $formatGameVersion=($formats.Types|Where-Object FullName -eq 'BeatInsight.Formats.LocalMap').Fields|Where-Object Name -eq 'GameVersion'
+    if($formatGameVersion.Constant -ne $gameVersion){throw 'Formats preparation policy differs from the game target.'}
     $settingsPatch=$plugin.Types|Where-Object FullName -eq 'BeatInsight.Mod.SettingsMenuPatch'
     $settingsTarget=($settingsPatch.CustomAttributes|Where-Object {$_.AttributeType.FullName -eq 'HarmonyLib.HarmonyPatch'}).ConstructorArguments
     if($settingsTarget[0].Value.FullName -ne 'BeatSaberMarkupLanguage.GameplaySetup.GameplaySetup' -or $settingsTarget[1].Value -ne 'Initialize' -or
@@ -112,6 +139,20 @@ try {
     if($settingsRegister.Parameters.Count -ne 1 -or $settingsRegister.Parameters[0].ParameterType.FullName -ne 'BeatSaberMarkupLanguage.GameplaySetup.GameplaySetup' -or
        ($settingsRegister.Body.Instructions|Where-Object {$_.Operand -is [Mono.Cecil.MethodReference] -and $_.Operand.Name -eq 'get_Instance'})){throw 'Settings registration must use the initializing BSML instance.'}
     $diagnostics=$plugin.Types|Where-Object FullName -eq 'BeatInsight.Mod.RuntimeDiagnostics'
+    $deserializerBefore=$diagnostics.Methods|Where-Object Name -eq 'DeserializerBefore'
+    $deserializerAfter=$diagnostics.Methods|Where-Object Name -eq 'DeserializerAfter'
+    if(($diagnostics.Fields|Where-Object Name -eq 'DeserializerSampleLimit').Constant -ne 4){throw 'Deserializer snapshots must remain bounded.'}
+    $deserializerGate=$deserializerBefore.Body.Instructions|Where-Object {$_.Operand -is [Mono.Cecil.MethodReference] -and $_.Operand.Name -eq 'get_CanRecord'}|Select-Object -First 1
+    $deserializerBudget=$deserializerBefore.Body.Instructions|Where-Object {$_.Operand -is [Mono.Cecil.FieldReference] -and $_.Operand.Name -eq 'deserializerSamples'}|Select-Object -First 1
+    $deserializerCapture=$deserializerBefore.Body.Instructions|Where-Object {$_.Operand -is [Mono.Cecil.MethodReference] -and $_.Operand.Name -eq 'CaptureDeserializer'}|Select-Object -First 1
+    if(!$deserializerGate -or !$deserializerBudget -or !$deserializerCapture -or $deserializerGate.Offset -gt $deserializerCapture.Offset -or $deserializerBudget.Offset -gt $deserializerCapture.Offset){throw 'Deserializer reads must follow diagnostic and budget gates.'}
+    foreach($adapter in @($deserializerBefore,$deserializerAfter)){
+        if(!$adapter.IsStatic -or $adapter.ReturnType.FullName -ne 'System.Void'){throw 'Deserializer observers must not suppress the original call.'}
+        foreach($parameter in $adapter.Parameters){
+            $deserializerInjectionType=if($parameter.Name -eq '__state'){if($adapter.Name -eq 'DeserializerBefore'){'System.Int64&'}else{'System.Int64'}}elseif($parameter.Name -in @('__instance','__0','__1','__2','__4')){'System.Object'}else{throw 'Unexpected deserializer injection.'}
+            if($parameter.ParameterType.FullName -ne $deserializerInjectionType){throw 'Deserializer observers must not replace input/output arguments.'}
+        }
+    }
     if(!$diagnostics){throw 'Runtime diagnostics must be packaged.'}
     $rotationProbe=$diagnostics.Methods|Where-Object Name -eq 'CaptureRotationMath'
     if(!$rotationProbe){throw 'Bounded Unity rotation diagnostics must be packaged.'}
@@ -130,12 +171,29 @@ try {
         throw 'Note diagnostics require a typed observational postfix without argument arrays.'
     }
     if(($diagnostics.Fields|Where-Object Name -eq 'NoteSampleLimit').Constant -ne 3 -or
-       ($diagnostics.Fields|Where-Object Name -eq 'NotePoseLimit').Constant -ne 12){throw 'Note pose diagnostics must remain bounded to three notes and twelve snapshots.'}
+       ($diagnostics.Fields|Where-Object Name -eq 'NotePoseLimit').Constant -ne 12 -or
+       ($diagnostics.Fields|Where-Object Name -eq 'NoteCandidateLimit').Constant -ne 256){throw 'Note pose diagnostics must remain bounded to three notes, 256 candidates and twelve snapshots.'}
     $noteGate=$noteObserver.Body.Instructions|Where-Object {$_.Operand -is [Mono.Cecil.MethodReference] -and $_.Operand.Name -eq 'get_CanRecord'}|Select-Object -First 1
     $noteBudget=$noteObserver.Body.Instructions|Where-Object {$_.Operand -is [Mono.Cecil.FieldReference] -and $_.Operand.Name -eq 'noteSamples'}|Select-Object -First 1
     $noteAllocation=$noteObserver.Body.Instructions|Where-Object {$_.OpCode.Name -in @('newobj','newarr')}|Select-Object -First 1
     if(!$noteGate -or !$noteBudget -or !$noteAllocation -or $noteGate.Offset -gt $noteAllocation.Offset -or $noteBudget.Offset -gt $noteAllocation.Offset){throw 'Note observer must check opt-in and budget before allocations.'}
     $noteReferences=$diagnostics.Fields|Where-Object Name -eq 'sampledNotes'
+    $missObserver=$diagnostics.Methods|Where-Object Name -eq 'NoteBeforeMissed'
+    if(!$missObserver.IsStatic -or $missObserver.ReturnType.FullName -ne 'System.Void' -or $missObserver.Parameters.Count -ne 1 -or
+        $missObserver.Parameters[0].ParameterType.FullName -ne 'GameNoteController'){throw 'Missed-marker observer must be typed and observational.'}
+    $missGate=$missObserver.Body.Instructions|Where-Object {$_.Operand -is [Mono.Cecil.MethodReference] -and $_.Operand.Name -eq 'get_CanRecord'}|Select-Object -First 1
+    $missBudget=$missObserver.Body.Instructions|Where-Object {$_.Operand -is [Mono.Cecil.FieldReference] -and $_.Operand.Name -eq 'notePoseSamples'}|Select-Object -First 1
+    $missSnapshot=$missObserver.Body.Instructions|Where-Object {$_.Operand -is [Mono.Cecil.MethodReference] -and $_.Operand.Name -eq 'RecordNotePose'}|Select-Object -First 1
+    $missConsume=$missObserver.Body.Instructions|Where-Object {$_.Operand -is [Mono.Cecil.MethodReference] -and $_.Operand.Name -eq 'RemoveAt'}|Select-Object -First 1
+    if(!$missGate -or !$missBudget -or !$missSnapshot -or !$missConsume -or $missGate.Offset -gt $missSnapshot.Offset -or $missBudget.Offset -gt $missSnapshot.Offset -or $missConsume.Offset -gt $missSnapshot.Offset){throw 'Missed-marker snapshot must follow gates and consume its selected identity once.'}
+    $missWeakReads=@($missObserver.Body.Instructions|Where-Object {$_.Operand -is [Mono.Cecil.MethodReference] -and $_.Operand.Name -eq 'TryGetTarget'})
+    $missControllerCompare=@($missObserver.Body.Instructions|Where-Object {$_.OpCode.Name -in @('bne.un','bne.un.s') -and $_.Previous.OpCode.Name -eq 'ldarg.0'})
+    $missDataRead=$missObserver.Body.Instructions|Where-Object {$_.Operand -is [Mono.Cecil.MethodReference] -and $_.Operand.Name -eq 'get_noteData'}|Select-Object -First 1
+    if($missWeakReads.Count -ne 2 -or $missControllerCompare.Count -ne 1 -or !$missDataRead -or $missDataRead.Next.Next.OpCode.Name -notin @('beq','beq.s')){throw 'Missed-marker observer must verify controller and pooled note-data identity.'}
+    $nativeMiss=($main.Types|Where-Object Name -eq 'GameNoteController').Methods|Where-Object Name -eq 'NoteDidPassMissedMarker'
+    $disableCalls=@($nativeMiss.Body.Instructions|Where-Object {$_.Operand -is [Mono.Cecil.MethodReference] -and $_.Operand.Name -eq 'set_canBeCut'})
+    if($nativeMiss.Parameters.Count -ne 0 -or $nativeMiss.ReturnType.FullName -ne 'System.Void' -or $disableCalls.Count -ne 2 -or
+        @($disableCalls|Where-Object {$_.Previous.OpCode.Name -ne 'ldc.i4.0'}).Count){throw 'Reinspect native missed-marker collider disable boundary.'}
     if(!$noteReferences.FieldType.FullName.Contains('System.WeakReference`1<NoteController>') -or !$noteReferences.FieldType.FullName.Contains('System.WeakReference`1<NoteData>')){throw 'Note diagnostics must retain only weak controller/data identities.'}
     $poseRecorder=$diagnostics.Methods|Where-Object Name -eq 'RecordNotePose'
     $poseGate=$poseRecorder.Body.Instructions|Where-Object {$_.Operand -is [Mono.Cecil.MethodReference] -and $_.Operand.Name -eq 'get_CanRecord'}|Select-Object -First 1
@@ -145,7 +203,7 @@ try {
     $noteSamplers=@($diagnostics.Methods|Where-Object {$_.HasBody -and ($_.Body.Instructions|Where-Object {$_.Operand -is [Mono.Cecil.MethodReference] -and $_.Operand.Name -eq 'SampleNotes'})})
     if($noteSamplers.Count -ne 1 -or $noteSamplers[0].Name -ne 'TakeSample'){throw 'Note follow-up snapshots must reuse existing event-driven sampling.'}
     $noteReset=$diagnostics.Methods|Where-Object Name -eq 'ResetSamples'
-    foreach($field in @('sampledNotes','noteSamples','notePoseSamples','rowPatchesSampled')){
+    foreach($field in @('sampledNotes','noteSamples','notePoseSamples','noteCandidates','noteGeometryMask','rowPatchesSampled','deserializerSamples')){
         if(!($noteReset.Body.Instructions|Where-Object {$_.Operand -is [Mono.Cecil.FieldReference] -and $_.Operand.Name -eq $field})){throw 'Note diagnostic references and budgets must reset with attempt/disposal.'}
     }
     $rowCapture=$diagnostics.Methods|Where-Object Name -eq 'CaptureRowPatches'
@@ -156,7 +214,18 @@ try {
     $rowRead=$rowCapture.Body.Instructions|Where-Object {$_.Operand -is [Mono.Cecil.MethodReference] -and $_.Operand.Name -eq 'GetPatchInfo'}|Select-Object -First 1
     if(!$rowGate -or !$rowBudget -or !$rowRead -or $rowGate.Offset -gt $rowRead.Offset -or $rowBudget.Offset -gt $rowRead.Offset){throw 'Row patch metadata must follow opt-in and once-per-attempt gates.'}
     if($rowCapture.Body.Instructions|Where-Object {$_.Operand -is [Mono.Cecil.MethodReference] -and $_.Operand.Name -in @('Patch','Unpatch','Invoke','StartCoroutine','Delay')}){throw 'Row patch diagnostics must only observe registration metadata.'}
-    foreach($owner in @('NoteInitialized','RecordNotePose','SampleNotes','NoteSnapshot','NoteBoxes','NoteMetadata')){
+    $obstacleObserver=$diagnostics.Methods|Where-Object Name -eq 'ObstacleInitialized'
+    if(!$obstacleObserver -or $obstacleObserver.Parameters.Count -ne 1 -or
+       $obstacleObserver.Parameters[0].ParameterType.FullName -ne 'ObstacleController' -or
+       $obstacleObserver.Parameters[0].Name -ne '__instance' -or !$obstacleObserver.IsStatic -or
+       $obstacleObserver.ReturnType.FullName -ne 'System.Void') {throw 'Obstacle diagnostics require a typed observational postfix.'}
+    if(($diagnostics.Fields|Where-Object Name -eq 'ObstacleSampleLimit').Constant -ne 3){throw 'Obstacle snapshots must remain bounded to three per attempt.'}
+    $obstacleGate=$obstacleObserver.Body.Instructions|Where-Object {$_.Operand -is [Mono.Cecil.MethodReference] -and $_.Operand.Name -eq 'get_CanRecord'}|Select-Object -First 1
+    $obstacleBudget=$obstacleObserver.Body.Instructions|Where-Object {$_.Operand -is [Mono.Cecil.FieldReference] -and $_.Operand.Name -eq 'obstacleSamples'}|Select-Object -First 1
+    $obstacleRead=$obstacleObserver.Body.Instructions|Where-Object {$_.Operand -is [Mono.Cecil.MethodReference] -and $_.Operand.Name -eq 'get_obstacleData'}|Select-Object -First 1
+    if(!$obstacleGate -or !$obstacleBudget -or !$obstacleRead -or $obstacleGate.Offset -gt $obstacleRead.Offset -or $obstacleBudget.Offset -gt $obstacleRead.Offset){throw 'Obstacle reads must follow diagnostic and budget gates.'}
+    if(!($noteReset.Body.Instructions|Where-Object {$_.Operand -is [Mono.Cecil.FieldReference] -and $_.Operand.Name -eq 'obstacleSamples'})){throw 'Obstacle budget must reset with attempt/disposal.'}
+    foreach($owner in @('ObstacleInitialized','NoteInitialized','NoteBeforeMissed','ReadNoteGeometry','RecordNotePose','SampleNotes','NoteSnapshot','NoteBoxes','NoteMetadata')){
         $method=$diagnostics.Methods|Where-Object Name -eq $owner
         foreach($instruction in $method.Body.Instructions){
             if($instruction.Operand -isnot [Mono.Cecil.MethodReference]){continue}
@@ -179,18 +248,27 @@ try {
         $assemblyName=$instruction.Previous.Previous.Previous.Operand
         if($methodName -in @('Update','ManualUpdate','LateUpdate','FixedUpdate','ShouldShow')){throw 'Diagnostics must not hook per-frame/playback paths.'}
         if($assemblyName -eq 'Main'){$diagnosticModule=$main}
-        elseif($assemblyName -eq 'NoodleExtensions' -and !(Test-Path -LiteralPath (Join-Path $GameRoot 'Plugins/NoodleExtensions.dll'))){continue}
+        elseif($assemblyName -in @('NoodleExtensions','Heck') -and !(Test-Path -LiteralPath (Join-Path $GameRoot "Plugins/$assemblyName.dll"))){continue}
         else{
-            $diagnosticPath=Join-Path $GameRoot $(if($assemblyName -eq 'NoodleExtensions'){'Plugins/NoodleExtensions.dll'}else{"Beat Saber_Data/Managed/$assemblyName.dll"})
+            $diagnosticPath=Join-Path $GameRoot $(if($assemblyName -in @('NoodleExtensions','Heck')){"Plugins/$assemblyName.dll"}else{"Beat Saber_Data/Managed/$assemblyName.dll"})
             $diagnosticModule=[Mono.Cecil.ModuleDefinition]::ReadModule($diagnosticPath);$modules.Add($diagnosticModule)
         }
         $diagnosticType=$diagnosticModule.Types|Where-Object FullName -eq $typeName
         $targets=@($diagnosticType.Methods|Where-Object Name -eq $methodName)
         if($targets.Count -ne 1){throw "Missing/ambiguous diagnostic boundary: $typeName::$methodName"}
         if($targets[0].ReturnType.FullName -ne 'System.Void' -and $targets[0].IsStatic){throw 'Non-void static diagnostic boundary needs a distinct adapter.'}
+        if($typeName -eq 'Heck.Deserialize.DeserializerManager'){
+            $deserializerTarget=$targets[0]
+            if($deserializerTarget.Parameters.Count -ne 6 -or $deserializerTarget.ReturnType.FullName -ne 'System.Void' -or
+                $deserializerTarget.Parameters[0].ParameterType.FullName -ne 'BeatmapLevel' -or
+                $deserializerTarget.Parameters[1].ParameterType.FullName -ne 'CustomJSONData.CustomBeatmap.CustomBeatmapData' -or
+                $deserializerTarget.Parameters[2].ParameterType.FullName -ne 'IReadonlyBeatmapData' -or
+                !$deserializerTarget.Parameters[4].IsOut -or !$deserializerTarget.Parameters[4].ParameterType.IsByReference){throw 'Deserializer argument indices or registry output signature changed.'}
+        }
         $dynamicHooks.Add(@{assembly=$assemblyName;type=$typeName;method=$methodName})
     }
     if($dynamicHooks.Count -lt 12 -or @($dynamicHooks|Where-Object {$_.type -eq 'NoteController' -and $_.method -eq 'Init'}).Count -ne 1){throw 'Expected required scene/room and typed note diagnostic boundaries.'}
+    if(@($dynamicHooks|Where-Object {$_.type -eq 'ObstacleController' -and $_.method -eq 'Init'}).Count -ne 1){throw 'Expected one typed obstacle initialization diagnostic boundary.'}
     foreach($name in @('Before','After','BeforeStatic','AfterStatic','AfterResult')){
         $adapter=$diagnostics.Methods|Where-Object Name -eq $name
         if($adapter.ReturnType.FullName -ne 'System.Void' -or !$adapter.IsStatic){throw 'Diagnostic adapter must be an observational void method.'}

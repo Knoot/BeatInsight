@@ -12,12 +12,12 @@ namespace BeatInsight.Compare;
 // Diagnostic state model only: does not authorize track geometry in map analysis.
 static class NoodleTrackClockChecks
 {
-    sealed class Clock
+    internal sealed class Clock
     {
         float start;readonly float duration;int repeats;bool skip,done;readonly bool nonLazy;
-        readonly NoodleVectorCurve points,easing;public NoodleVectorCurve.Value Value;
-        public Clock(float start,float duration,int repeats,bool nonLazy,NoodleVectorCurve points,NoodleVectorCurve easing)
-        {this.start=start;this.duration=duration;this.repeats=repeats;this.nonLazy=nonLazy;this.points=points;this.easing=easing;}
+        readonly NoodleEasingProfile profile;readonly NoodleVectorCurve points,easing;public NoodleVectorCurve.Value Value;
+        public Clock(float start,float duration,int repeats,bool nonLazy,NoodleVectorCurve points,NoodleVectorCurve easing,NoodleEasingProfile profile)
+        {this.start=start;this.duration=duration;this.repeats=repeats;this.nonLazy=nonLazy;this.points=points;this.easing=easing;this.profile=profile;}
         public bool Step(float songTime,float lastFrame)
         {
             if(done)return false;
@@ -27,8 +27,8 @@ static class NoodleTrackClockChecks
                 if(!skip)
                 {
                     float progress=Math.Min(elapsed/duration,1);
-                    float eased=easing.At(progress).X;
-                    Value=points.At(eased);
+                    float eased=easing.At(progress,profile).X;
+                    Value=points.At(eased,profile);
                     skip=!nonLazy&&eased>=lastFrame;
                 }
                 if(elapsed<duration)
@@ -45,7 +45,9 @@ static class NoodleTrackClockChecks
     {
         foreach(var pin in new[]{("Plugins/Heck.dll","9E5163F09E122713543FB69F89799D1121FB712820E6B4350F7A30C5D790793C"),
             ("Beat Saber_Data/Managed/Main.dll","A276C8A50ACFAD69A3DD3A82CDE08571C3262344702B9B014C89756771B4495E")})
-            if(Comparison.HashFile(Path.Combine(gameRoot,pin.Item1))!=pin.Item2)throw new InvalidDataException("Reinspect changed event clock provider");
+            if(Comparison.HashFile(Path.Combine(gameRoot,pin.Item1)) is var hash&&hash!=pin.Item2&&
+                !(pin.Item1=="Plugins/Heck.dll"&&hash=="B34D376D364D0F94ED4B53147C9DEDE1E4A9FE77880EA76B2EB0BA72B2A91DE4"))throw new InvalidDataException("Reinspect changed event clock provider");
+        var profile=Comparison.HashFile(Path.Combine(gameRoot,"Plugins/Heck.dll"))=="B34D376D364D0F94ED4B53147C9DEDE1E4A9FE77880EA76B2EB0BA72B2A91DE4"?NoodleEasingProfile.Normalized:NoodleEasingProfile.Classic;
         const BindingFlags flags=BindingFlags.Public|BindingFlags.NonPublic|BindingFlags.Instance;
         var heck=AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(gameRoot,"Plugins/Heck.dll"));
         var ownerType=heck.GetType("Heck.Animation.Events.CoroutineEvent",true)!;
@@ -72,7 +74,7 @@ static class NoodleTrackClockChecks
             var points=new JArray(new JArray(0,1,-2,0),new JArray(2,3,0,last,"easeOutSine"));
             NoodleVectorCurve.TryRead(points,out var ownPoints);
             NoodleVectorCurve.TryRead(new JArray(new JArray(0,0,0,0),new JArray(1,0,0,1,easingName)),out var ownEasing);
-            var clock=new Clock(start,duration,repeat,nonLazy,ownPoints!,ownEasing!);
+            var clock=new Clock(start,duration,repeat,nonLazy,ownPoints!,ownEasing!,profile);
             var property=Activator.CreateInstance(propertyType,true)!;
             var nativePoints=Activator.CreateInstance(curveType,flags,null,new[]{Convert(points)},null)!;
             var track=Activator.CreateInstance(trackType,true)!;
@@ -109,7 +111,7 @@ static class NoodleTrackClockChecks
             var actual=(Vector3)propertyType.GetProperty("Value",flags)!.GetValue(property)!;
             float normalized=(time-start)/duration;
             NoodleVectorCurve.TryRead(new JArray(new JArray(0,0,0,0),new JArray(1,0,0,1,easingName)),out var easing);
-            float eased=easing!.At(Math.Min(normalized,1)).X;
+            float eased=easing!.At(Math.Min(normalized,1),profile).X;
             bool admitted=ownSettled!.IsSettledZeroAt(easingName=="easeLinear"?eased:eased-.00001f);
             bool pass=admitted?actual.x==0&&actual.y==0&&actual.z==0:actual.y>0;
             cases++;settledSamples++;if(!pass)failed++;
@@ -121,7 +123,7 @@ static class NoodleTrackClockChecks
         if(durationCall.Previous.Previous.OpCode.Code!=Mono.Cecil.Cil.Code.Ldc_R4||(float)durationCall.Previous.Previous.Operand!=60
             ||durationCall.Next.OpCode.Code!=Mono.Cecil.Cil.Code.Mul
             ||!instructions.Any(i=>i.Operand is MethodReference m&&m.Name=="get_currentBpm"&&i.Next.OpCode.Code==Mono.Cecil.Cil.Code.Div))throw new InvalidDataException("Duration conversion changed");
-        return new{schemaVersion=1,cases,steps,settledSamples,failed,failures,gameStarted=false,referenceUsed=false,
+        return new{schemaVersion=1,profile=profile.ToString(),cases,steps,settledSamples,failed,failures,gameStarted=false,referenceUsed=false,
             scope="actual AnimateTrack coroutine driven manually by controlled callback songTime, real vector parsing/easing/property updates, repeated and late frames; duration conversion IL audited; dispatch/cancellation, zero-duration fast path, BPM changes, path bindings and Unity lifecycle not executed; diagnostic model only"};
     }
 }

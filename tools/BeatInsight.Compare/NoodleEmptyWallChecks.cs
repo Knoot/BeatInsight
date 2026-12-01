@@ -47,8 +47,8 @@ static class NoodleEmptyWallChecks
                 nativeCount=NativeCount(root,major);unchanged=loaded.Json==root.ToString()&&loaded.Input.Notes.Length==0;
             }
             catch(NotSupportedException){}
-            bool expected=shape is "missing" or "empty";
-            bool pass=accepted==expected&&(!expected||count==0&&nativeCount==0&&unchanged);
+            bool expected=shape is "missing" or "empty" or "fake" or "fake-array";
+            bool pass=accepted==expected&&(!expected||count==0&&(shape is "missing" or "empty"?nativeCount==0:nativeCount>0)&&unchanged);
             cases++;if(!pass)failed++;results.Add(new{major,shape,own,accepted,count,nativeCount,pass});
         }
         if(inventory!=null)foreach(var item in JArray.Parse(File.ReadAllText(inventory)))
@@ -60,6 +60,6 @@ static class NoodleEmptyWallChecks
             bool pass=own==0&&native==0&&loaded.Json==json;
             cases++;if(!pass)failed++;results.Add(new{name=Path.GetFileName(selected.Folder),own,native,pass});
         }
-        return new{cases,failed,scope="Actual custom v2/v3 saved obstacle collections and independent zero-wall counter; no player pose or nonempty collision admission",results};
+        return new{cases,failed,scope="Actual custom v2/v3 saved obstacle collections and independent zero-damaging-wall counter; inert flags are checked separately by native consumers, no player pose admission",results};
     }
 }

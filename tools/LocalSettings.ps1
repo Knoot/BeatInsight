@@ -1,4 +1,10 @@
 # Shared path resolution. Explicit arguments take priority over environment and local settings.
+function Get-BeatInsightGameVersion([string]$GameRoot) {
+    $versionFile=Join-Path $GameRoot 'BeatSaberVersion.txt'
+    $version=((Get-Content -LiteralPath $versionFile -Raw).Trim() -split '_')[0]
+    if($version -notin @('1.40.8','1.44.1')){throw "Unsupported game version: $version"}
+    return $version
+}
 function Get-BeatInsightSetting([string]$Name, [string]$ExplicitValue, [string]$ResolvedGameRoot) {
     if ($ExplicitValue) { return $ExplicitValue }
     $environmentName = @{ LocalArtifactsRoot='BEATINSIGHT_LOCAL_ROOT'; GameRoot='BEATINSIGHT_GAME_ROOT'; MapsRoot='BEATINSIGHT_MAPS_ROOT'; CecilPath='BEATINSIGHT_CECIL_PATH'; NuGetPackageRoot='NUGET_PACKAGES'; ReferenceAnalysisAssembly='BEATINSIGHT_REFERENCE_ANALYSIS_ASSEMBLY'; ReferencePreviewAssembly='BEATINSIGHT_REFERENCE_PREVIEW_ASSEMBLY'; ReferenceUtilityAssembly='BEATINSIGHT_REFERENCE_UTILITY_ASSEMBLY' }[$Name]

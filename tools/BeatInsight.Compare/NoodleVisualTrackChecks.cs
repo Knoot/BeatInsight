@@ -29,6 +29,13 @@ static class NoodleVisualTrackChecks
             data["repeat"]=repeat;
             yield return ($"isolated-visual-arc={arcTrack};array={arrays};constant={constant};repeat={repeat}",root,120);
         }
+        var step=(JObject)source.DeepClone();
+        ((JArray)step["customData"]!["customEvents"]![2]!["d"]!["color"]![1]!).Add("easeStep");
+        yield return ("isolated-visual-color-step",step,120);
+        var reversed=(JObject)source.DeepClone();
+        var color=(JArray)reversed["customData"]!["customEvents"]![2]!["d"]!["color"]!;
+        reversed["customData"]!["customEvents"]![2]!["d"]!["color"]=new JArray(color.Reverse().Select(v=>v.DeepClone()));
+        yield return ("isolated-visual-color-reversed",reversed,120);
         var arcOnly=(JObject)source.DeepClone();
         foreach(var note in arcOnly["colorNotes"]!)((JObject)note["customData"]!).Remove("track");
         arcOnly["sliders"]![0]!["customData"]=new JObject {["track"]="notes"};
@@ -146,7 +153,7 @@ static class NoodleVisualTrackChecks
             pendingAfterDispose=scheduler.Count,contextRestored=ReferenceEquals(ControlledCoroutineScheduler.Current,previous),
             scope="Real note/arc source and isolated color events through installed converters/rows, deserialized shared tracks, timed iterator dispatch and AnimationHelper at nominal object times, both handedness modes. Unrelated scene events and walls excluded from this probe. No native Unity scheduling, environment construction or full pose."};
     }
-    internal static object Run(string gameRoot,object heckData,object noodleData,bool geometryControl,bool constant,bool opacity=false)
+    internal static object Run(string gameRoot,object heckData,object noodleData,bool geometryControl,bool constant,bool opacity=false,bool step=false,bool reversed=false)
     {
         var heck=heckData.GetType().Assembly;
         var noodle=AssemblyLoadContext.Default.Assemblies.Single(a=>a.GetName().Name=="NoodleExtensions");
@@ -211,9 +218,12 @@ static class NoodleVisualTrackChecks
                         colorSamples++;
                         if(constant)
                         {if(color.x!=.25f||color.y!=.5f||color.z!=2||color.w!=.75f)failed++;}
-                        else if(time<=.75f)
-                        {if(Math.Abs(color.x-(.25f+.5f*time))>1e-5||Math.Abs(color.y-(.5f-.25f*time))>1e-5
-                            ||Math.Abs(color.z-2*time)>1e-5||Math.Abs(color.w-(1-.5f*time))>1e-5)failed++;}
+                        // Reversed color frames retain the native point order.
+                        // Their values are not modeled as a sorted linear ramp;
+                        // finite color and absence of geometry offsets are tested.
+                        else if(time<=.75f&&!reversed)
+                        {float progress=step?0:time;if(Math.Abs(color.x-(.25f+.5f*progress))>1e-5||Math.Abs(color.y-(.5f-.25f*progress))>1e-5
+                            ||Math.Abs(color.z-2*progress)>1e-5||Math.Abs(color.w-(1-.5f*progress))>1e-5)failed++;}
                     }
                     foreach(DictionaryEntry p in properties)
                         if(!geometryControl&&(string)p.Key!="color"&&!(opacity&&(string)p.Key is "dissolve" or "dissolveArrow")&&p.Value!.GetType().GetProperty("Value",flags)!.GetValue(p.Value)!=null)failed++;

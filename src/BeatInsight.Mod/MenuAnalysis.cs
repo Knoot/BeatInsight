@@ -20,11 +20,13 @@ public sealed class MenuSelection
     public AnalysisFeatures Features {get;}
     public JumpSettingsSnapshot? JumpSettings {get;}
     public bool PreserveExtendedWallLayers {get;}
+    public LegacyV2TimingPolicy TimingPolicy {get;}
     internal BeatmapLevelsModel Model {get;}
     internal BeatmapKey Key {get;}
-    internal MenuSelection(BeatmapLevelsModel model,BeatmapKey key,AnalysisFeatures features,JumpSettingsSnapshot? jumpSettings,bool preserveExtendedWallLayers)
+    internal MenuSelection(BeatmapLevelsModel model,BeatmapKey key,AnalysisFeatures features,JumpSettingsSnapshot? jumpSettings,bool preserveExtendedWallLayers,LegacyV2TimingPolicy timingPolicy)
     {
         PreserveExtendedWallLayers=preserveExtendedWallLayers;
+        TimingPolicy=timingPolicy;
         Model=model;Key=key;Features=features;JumpSettings=jumpSettings;LevelId=key.levelId;Characteristic=key.beatmapCharacteristic.serializedName;
         Difficulty=key.difficulty.ToString();DifficultyRank=(int)key.difficulty;
     }
@@ -55,7 +57,7 @@ public static class MenuAnalysis
             {
                 var r=state.Result;
                 RuntimeDiagnostics.Record("menu.analysis",new{state.Revision,status=state.Status.ToString(),state.Message,
-                    map=r?.MapKey,hash=r?.BeatmapSha256,features=r?.Features.ToString(),squats=r?.SquatCount,squatError=r?.SquatError,noteError=r?.NoteError,
+                    map=r?.MapKey,hash=r?.BeatmapSha256,features=r?.Features.ToString(),timing=r?.TimingPolicy.ToString(),squats=r?.SquatCount,squatError=r?.SquatError,noteError=r?.NoteError,
                     independentDensity=r?.IndependentDensity,densityError=r?.DensityError,
                     ownHistory=r?.OwnHistoryStatus,legacyHistory=r?.LegacyHistoryStatus,
                     markers=r?.DeathMarkers.TakeLast(12).Select(m=>new{m.Source,m.SongTimeSeconds,m.ColorHex,m.PositionStatus}).ToArray()});
@@ -131,9 +133,10 @@ public static class MenuAnalysis
             var converter=AccessTools.Method(typeof(BeatmapTypeConverters),"ConvertNoteLineLayer",new[]{typeof(int)});
             preserve=Harmony.GetPatchInfo(converter)?.Postfixes.Any(p=>p.PatchMethod.DeclaringType?.FullName=="MappingExtensions.HarmonyPatches.BeatmapTypeConvertersConvertNoteLineLayerPatch")==true;
         }
-        string identity=SelectedMapRequest.SelectionIdentity(key.levelId,(int)key.difficulty,key.beatmapCharacteristic.serializedName,features,jump,preserve);
+        var timing=LegacyTimingCapabilities.Snapshot();
+        string identity=SelectedMapRequest.SelectionIdentity(key.levelId,(int)key.difficulty,key.beatmapCharacteristic.serializedName,features,jump,preserve,timing);
         if(submittedKey==identity&&(requests.Current.Status==SelectionStatus.Loading||requests.Current.Status==SelectionStatus.Ready))return;
-        submittedKey=identity;Observe(requests.SelectAsync(new MenuSelection(model,key,features,jump,preserve)));
+        submittedKey=identity;Observe(requests.SelectAsync(new MenuSelection(model,key,features,jump,preserve,timing)));
     }
 
     static JumpSettingsSnapshot? SnapshotJumpSettings(AnalysisFeatures features)
@@ -173,7 +176,7 @@ public static class MenuAnalysis
             if(result.isError||result.beatmapLevelData==null)throw new IOException("Game loader could not load the selected level");
             string userData=IPA.Utilities.UnityGame.UserDataPath;
             RuntimeDiagnostics.Record("menu.source",new{provider=result.beatmapLevelData.GetType().FullName,selection.LevelId,
-                selection.Characteristic,selection.Difficulty,features=selection.Features.ToString()});
+                    selection.Characteristic,selection.Difficulty,features=selection.Features.ToString(),timing=selection.TimingPolicy.ToString()});
             if(result.beatmapLevelData is BeatmapLevelDataSO bundled&&!selection.LevelId.StartsWith("custom_level_",StringComparison.OrdinalIgnoreCase))
             {
                 var level=selection.Model.GetBeatmapLevel(selection.LevelId)??throw new FileNotFoundException("Selected level metadata is unavailable");
@@ -188,7 +191,7 @@ public static class MenuAnalysis
                     selection.Characteristic,selection.Difficulty,characters=json.Length,audioCharacters=audio?.Length,bpm=level.beatsPerMinute,duration});
                 return new SelectedMapRequest(selection.LevelId,selection.Characteristic,selection.Difficulty,selection.DifficultyRank,"",
                     Path.Combine(userData,"SongPlayData.json"),Path.Combine(userData,DeathHistoryStore.FileName),features:selection.Features,
-                    jumpSettings:selection.JumpSettings,preserveExtendedWallLayers:selection.PreserveExtendedWallLayers,documents:documents);
+                    jumpSettings:selection.JumpSettings,preserveExtendedWallLayers:selection.PreserveExtendedWallLayers,documents:documents,timingPolicy:selection.TimingPolicy);
             }
             if(!(result.beatmapLevelData is FileSystemBeatmapLevelData files))
                 throw new NotSupportedException("This beatmap data provider is not supported by the menu analyzer");
@@ -198,7 +201,7 @@ public static class MenuAnalysis
                 throw new FileNotFoundException("Selected difficulty is missing from the loaded level");
             string file=(string)AccessTools.Field(typeof(FileDifficultyBeatmap),"_beatmapPath").GetValue(entry);
             return new SelectedMapRequest(selection.LevelId,selection.Characteristic,selection.Difficulty,selection.DifficultyRank,file,
-                Path.Combine(userData,"SongPlayData.json"),Path.Combine(userData,DeathHistoryStore.FileName),features:selection.Features,jumpSettings:selection.JumpSettings,preserveExtendedWallLayers:selection.PreserveExtendedWallLayers);
+                Path.Combine(userData,"SongPlayData.json"),Path.Combine(userData,DeathHistoryStore.FileName),features:selection.Features,jumpSettings:selection.JumpSettings,preserveExtendedWallLayers:selection.PreserveExtendedWallLayers,timingPolicy:selection.TimingPolicy);
         }).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
         // Returning to the menu can race with our background death write. Await

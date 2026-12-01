@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using Newtonsoft.Json.Linq;
 using BeatInsight.Core;
 
@@ -30,7 +31,47 @@ public sealed class LoadedMap
 }
 public static class LocalMap
 {
-    public const int AnalysisProfileVersion=85;
+#if BEATINSIGHT_GAME_1_44_1
+    public const string GameVersion="1.44.1";
+    public const int AnalysisProfileVersion=112;
+#else
+    public const string GameVersion="1.40.8";
+    public const int AnalysisProfileVersion=111;
+#endif
+    sealed class IdentityHeader
+    {
+        internal readonly string Version;internal readonly float Bpm;
+        internal readonly bool Mapping,Noodle;internal readonly string[] Features;
+        internal IdentityHeader(string version,float bpm,bool mapping,bool noodle,string[] requirements)
+        {
+            Version=version;Bpm=bpm;Mapping=mapping;Noodle=noodle;
+            Features=requirements.Select(r=>r=="Chroma"?"chroma":r=="Mapping Extensions"?"mapping-extensions":"noodle-static-subset").ToArray();
+        }
+    }
+    static bool IsEmptyFakeCollection(JObject root,int major,JProperty property)
+        =>major==3&&ReferenceEquals(property.Parent,root["customData"])
+            &&property.Name is ("fakeColorNotes" or "fakeBombNotes" or "fakeObstacles" or "fakeBurstSliders")
+            &&property.Value is JArray {Count:0};
+    static readonly string[] MetadataKeys={"customData","_customData"};
+    static readonly HashSet<string> OrientationNames=new HashSet<string>(StringComparer.Ordinal){
+        "rotation","localRotation","animation","position","coordinates","cutDirection",
+        "_rotation","_localRotation","_animation","_position","_cutDirection"};
+    static bool HasCustomOrientation(JToken data,int major,bool noodle)
+    {
+        foreach(string key in MetadataKeys)
+        {
+            if(data[key] is not JContainer metadata)continue;
+            foreach(var property in NoodleMetadataScope.OrientationProperties(metadata,major,noodle))
+            {
+                if(!OrientationNames.Contains(property.Name))continue;
+                if(noodle&&(property.Name is ("coordinates" or "_position")||major==2&&property.Name=="_cutDirection"))continue;
+                if(noodle&&(NoodleVisualEvents.IsNeutralObjectAnimation(property.Name,property.Value,major)
+                    ||major==3&&NoodleV3NoteAliases.Contains(property.Name)))continue;
+                return true;
+            }
+        }
+        return false;
+    }
     static float F(JToken? t, float fallback = 0) => (float?)t ?? fallback;
     static int I(JToken? t, int fallback = 0) => (int?)t ?? fallback;
     static int AudioInteger(JToken? value,string field)
@@ -75,40 +116,104 @@ public static class LocalMap
             foreach (var d in Items(info["difficultyBeatmaps"])) yield return new MapCase { Folder = folder, Characteristic = (string)d["characteristic"]!, Difficulty = (string)d["difficulty"]!, File = (string)d["beatmapDataFilename"]! };
     }
     public static LoadedMap Load(MapCase test,AnalysisFeatures features=AnalysisFeatures.All,bool includeSwingWindowWalls=true,JumpSettingsSnapshot? jumpSettings=null)
+        =>Load(test,features,includeSwingWindowWalls,jumpSettings,default);
+    public static LoadedMap Load(MapCase test,AnalysisFeatures features,bool includeSwingWindowWalls,JumpSettingsSnapshot? jumpSettings,CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
         if(!includeSwingWindowWalls&&(features&(AnalysisFeatures.Reference|AnalysisFeatures.Squats))!=0)
             throw new ArgumentException("Independent note analysis cannot include wall-dependent features",nameof(features));
-        var info = Info(test.Folder);
-        string json = System.IO.File.ReadAllText(SafePath(test.Folder, test.File));
-        return Parse(test,info,json,features,includeSwingWindowWalls,jumpSettings,null);
+        var source=ReadFileSource(test,token);
+        return Parse(test,source.Info,source.Json,features,includeSwingWindowWalls,jumpSettings,null,token);
+    }
+    static (JObject Info,string Json) ReadFileSource(MapCase test,CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var info=CancellationJson.Parse(CancellationText.ReadFile(Directory.EnumerateFiles(test.Folder).Single(p=>Path.GetFileName(p).Equals("info.dat",StringComparison.OrdinalIgnoreCase)),token),token);
+        token.ThrowIfCancellationRequested();
+        string json=CancellationText.ReadFile(SafePath(test.Folder,test.File),token);
+        token.ThrowIfCancellationRequested();
+        return(info,json);
+    }
+    // Scoped to one SelectedMapAnalyzer request, never cached by path/level ID.
+    // Each fallback gets a fresh mutable beatmap tree from the same source text.
+    internal static Func<AnalysisFeatures,bool,LoadedMap> CaptureFileSource(MapCase selected,JumpSettingsSnapshot? jumpSettings,CancellationToken token)
+        =>CaptureFileSourceWithContext(selected,jumpSettings,token,LegacyV2TimingPolicy.NativeDefault);
+    internal static Func<AnalysisFeatures,bool,LoadedMap> CaptureFileSourceWithContext(MapCase selected,JumpSettingsSnapshot? jumpSettings,CancellationToken token,LegacyV2TimingPolicy timingPolicy)
+    {
+        var test=new MapCase{Folder=selected.Folder,File=selected.File,Characteristic=selected.Characteristic,Difficulty=selected.Difficulty};
+        var source=ReadFileSource(test,token);
+        string? audioFile=null,audioJson=null;float? duration=null;
+        IdentityHeader? identity=null;
+        string Audio(string file)
+        {
+            token.ThrowIfCancellationRequested();
+            if(audioFile!=file)
+            {
+                var value=CancellationText.ReadFile(SafePath(test.Folder,file),token);
+                token.ThrowIfCancellationRequested();audioJson=value;audioFile=file;
+            }
+            return audioJson!;
+        }
+        float Duration()
+        {
+            token.ThrowIfCancellationRequested();
+            if(!duration.HasValue)duration=ReadDuration(source.Info,test.Folder);
+            token.ThrowIfCancellationRequested();return duration.Value;
+        }
+        return(features,includeSwingWindowWalls)=> {
+            token.ThrowIfCancellationRequested();
+            if(!includeSwingWindowWalls&&(features&(AnalysisFeatures.Reference|AnalysisFeatures.Squats))!=0)
+                throw new ArgumentException("Independent note analysis cannot include wall-dependent features",nameof(features));
+            // Only exact identity requests can reuse validated source facts.
+            // No mutable JSON tree or geometry admission is cached.
+            if(features==AnalysisFeatures.OwnDeaths&&identity!=null)
+            {
+                float length=Duration();token.ThrowIfCancellationRequested();
+                return new LoadedMap{Json=source.Json,Bpm=identity.Bpm,Version=identity.Version,
+                    MappingExtensions=identity.Mapping,NoodleExtensions=identity.Noodle,
+                    Features=(string[])identity.Features.Clone(),Input=new MapInput{Duration=length}};
+            }
+            return Parse(test,source.Info,source.Json,features,includeSwingWindowWalls,jumpSettings,null,token,Audio,Duration,timingPolicy,
+                identity==null&&(features&AnalysisFeatures.OwnDeaths)!=0?value=>identity=value:null);
+        };
     }
     public static LoadedMap LoadDocuments(MapDocuments documents,string characteristic,string difficulty,AnalysisFeatures features=AnalysisFeatures.All,
         bool includeSwingWindowWalls=true,JumpSettingsSnapshot? jumpSettings=null)
+        =>LoadDocuments(documents,characteristic,difficulty,features,includeSwingWindowWalls,jumpSettings,default);
+    public static LoadedMap LoadDocuments(MapDocuments documents,string characteristic,string difficulty,AnalysisFeatures features,
+        bool includeSwingWindowWalls,JumpSettingsSnapshot? jumpSettings,CancellationToken token)
+        =>LoadDocumentsWithContext(documents,characteristic,difficulty,features,includeSwingWindowWalls,jumpSettings,token,LegacyV2TimingPolicy.NativeDefault);
+    internal static LoadedMap LoadDocumentsWithContext(MapDocuments documents,string characteristic,string difficulty,AnalysisFeatures features,
+        bool includeSwingWindowWalls,JumpSettingsSnapshot? jumpSettings,CancellationToken token,LegacyV2TimingPolicy timingPolicy)
     {
+        token.ThrowIfCancellationRequested();
         if(documents==null)throw new ArgumentNullException(nameof(documents));
         if(!includeSwingWindowWalls&&(features&(AnalysisFeatures.Reference|AnalysisFeatures.Squats))!=0)
             throw new ArgumentException("Independent note analysis cannot include wall-dependent features",nameof(features));
-        return Parse(new MapCase{Characteristic=characteristic,Difficulty=difficulty,File=documents.File},JObject.Parse(documents.InfoJson),documents.BeatmapJson,
-            features,includeSwingWindowWalls,jumpSettings,documents);
+        return Parse(new MapCase{Characteristic=characteristic,Difficulty=difficulty,File=documents.File},CancellationJson.Parse(documents.InfoJson,token),documents.BeatmapJson,
+            features,includeSwingWindowWalls,jumpSettings,documents,token,timingPolicy:timingPolicy);
     }
-    static LoadedMap Parse(MapCase test,JObject info,string json,AnalysisFeatures features,bool includeSwingWindowWalls,JumpSettingsSnapshot? jumpSettings,MapDocuments? documents)
+    static LoadedMap Parse(MapCase test,JObject info,string json,AnalysisFeatures features,bool includeSwingWindowWalls,JumpSettingsSnapshot? jumpSettings,MapDocuments? documents,CancellationToken token,
+        Func<string,string>? readAudio=null,Func<float>? readDuration=null,LegacyV2TimingPolicy timingPolicy=LegacyV2TimingPolicy.NativeDefault,Action<IdentityHeader>? headerReady=null)
     {
         float Duration()
         {
-            if(documents==null)return ReadDuration(info,test.Folder);
+            if(documents==null)return readDuration!=null?readDuration():ReadDuration(info,test.Folder);
             var value=info["audio"]?["songDuration"];
             if(value==null||value.Type is not (JTokenType.Float or JTokenType.Integer))throw new NotSupportedException("Document audio duration is unavailable");
             float result=F(value);
             if(!float.IsFinite(result)||result<0)throw new NotSupportedException("Invalid document audio duration");
             return result;
         }
-        var root = JObject.Parse(json);
+        var root = CancellationJson.Parse(json,token);
         var selected = info["_difficultyBeatmapSets"] != null
             ? Items(info["_difficultyBeatmapSets"]).Where(s => (string?)s["_beatmapCharacteristicName"] == test.Characteristic).SelectMany(s=>Items(s["_difficultyBeatmaps"])).First(d => (string?)d["_difficulty"] == test.Difficulty && (string?)d["_beatmapFilename"] == test.File)
             : Items(info["difficultyBeatmaps"]).First(d => (string?)d["characteristic"] == test.Characteristic && (string?)d["difficulty"] == test.Difficulty && (string?)d["beatmapDataFilename"] == test.File);
         string version = (string?)(root["version"] ?? root["_version"]) ?? "2.0.0";
         int metadataMajor=Version.TryParse(version,out var metadataVersion)?metadataVersion.Major:0;
-        var requirements = ((JContainer)selected).DescendantsAndSelf().OfType<JProperty>().Concat(NoodleMetadataScope.ActiveProperties(root,metadataMajor)).Where(p => p.Name == "_requirements" || p.Name == "requirements").SelectMany(p => Items(p.Value)).Select(t => t.ToString()).Distinct().ToArray();
+        bool legacyV15Header=version=="1.5.0"&&root["version"]==null;
+        if(legacyV15Header)metadataMajor=2;
+        var requirements = ((JContainer)selected).DescendantsAndSelf().OfType<JProperty>().Concat(NoodleMetadataScope.ActiveProperties(root,metadataMajor,token)).Where(p => p.Name == "_requirements" || p.Name == "requirements").SelectMany(p => Items(p.Value)).Select(t => t.ToString()).Distinct().ToArray();
         bool mappingExtensions=requirements.Contains("Mapping Extensions");
         bool noodleExtensions=requirements.Contains("Noodle Extensions");
         bool combinedCanonicalNotes=false,combinedNominalNotes=false;
@@ -145,53 +250,124 @@ public static class LocalMap
         }
         var unsupportedRequirements=requirements.Where(r=>r!="Chroma"&&r!="Mapping Extensions"&&r!="Noodle Extensions").ToArray();
         if (unsupportedRequirements.Length > 0) throw new NotSupportedException("Required extensions: " + string.Join(", ", unsupportedRequirements));
-        if (!noodleExtensions&&NoodleMetadataScope.ActiveProperties(root,metadataMajor).Any(p => p.Name == "_fake" || p.Name == "fake" || p.Name == "NE_fake" || p.Name == "fakeColorNotes" || p.Name == "fakeBombNotes" || p.Name == "fakeObstacles" || p.Name == "fakeBurstSliders")) throw new NotSupportedException("Custom fake objects require extension loader");
-        if(!Version.TryParse(version,out var parsedVersion)||parsedVersion.Major<2||parsedVersion.Major>4)
+        if (!noodleExtensions&&NoodleMetadataScope.ActiveProperties(root,metadataMajor,token).Any(p =>
+            p.Name is ("_fake" or "fake" or "NE_fake" or "fakeColorNotes" or "fakeBombNotes" or "fakeObstacles" or "fakeBurstSliders")
+            &&!IsEmptyFakeCollection(root,metadataMajor,p))) throw new NotSupportedException("Custom fake objects require extension loader");
+        bool legacyV15=legacyV15Header&&!noodleExtensions&&!mappingExtensions;
+        if(!Version.TryParse(version,out var parsedVersion)||!legacyV15&&(parsedVersion.Major<2||parsedVersion.Major>4))
             throw new NotSupportedException("Unsupported beatmap version: "+version);
-        int major=parsedVersion.Major;
+        int major=legacyV15?2:parsedVersion.Major;
         float bpm = F(info["_beatsPerMinute"] ?? info["audio"]?["bpm"]);
         if (bpm <= 0||float.IsNaN(bpm)||float.IsInfinity(bpm)) throw new NotSupportedException("Non-positive or non-finite initial BPM; no valid vanilla timeline");
+        // This point follows exact selection, requirements/fake-loader, version
+        // and BPM validation, but precedes mutations and geometry-specific checks.
+        if(headerReady!=null)headerReady(new IdentityHeader(version,bpm,mappingExtensions,noodleExtensions,requirements));
         bool needNotes=(features&(AnalysisFeatures.Average|AnalysisFeatures.Peak|AnalysisFeatures.Median|AnalysisFeatures.FirstNotes|AnalysisFeatures.Density|AnalysisFeatures.ImportedDeaths|AnalysisFeatures.Reference))!=0;
         bool needDuration=(features&(AnalysisFeatures.Density|AnalysisFeatures.ImportedDeaths|AnalysisFeatures.OwnDeaths|AnalysisFeatures.Reference))!=0;
         bool orientation=(features&(AnalysisFeatures.FirstNotes|AnalysisFeatures.Reference))!=0&&!combinedNominalNotes;
         bool needWalls=(features&(AnalysisFeatures.Squats|AnalysisFeatures.Reference))!=0
             ||includeSwingWindowWalls&&(features&(AnalysisFeatures.Average|AnalysisFeatures.Peak|AnalysisFeatures.Median))!=0;
         if(noodleExtensions)NoodleFakeData.Append(root,major,needNotes,needWalls);
+        bool emptyRealNotes=noodleExtensions&&!mappingExtensions&&needNotes&&(features&AnalysisFeatures.Reference)==0
+            &&NoodleEmptyRealNotes.Project(root,major,test.Characteristic,token);
+        if(emptyRealNotes){needNotes=false;orientation=false;}
+        bool inertBombTracks=noodleExtensions&&!mappingExtensions&&needNotes&&(features&AnalysisFeatures.Reference)==0
+            &&(features&(AnalysisFeatures.Average|AnalysisFeatures.Peak|AnalysisFeatures.Median|AnalysisFeatures.FirstNotes))!=0
+            &&NoodleInertBombTracks.Project(root,major,test.Characteristic,token);
+        if(inertBombTracks)orientation=false;
         string wallCollection=major==2?"_obstacles":"obstacles";
-        bool emptyWallSet=noodleExtensions&&major is (2 or 3)&&!needNotes&&needWalls
-            &&test.Characteristic is ("Standard" or "Lawless" or "OneSaber" or "NoArrows")
-            &&(root[wallCollection]==null||root[wallCollection] is JArray {Count:0})
-            &&new[]{"customData","_customData"}.All(k=>root[k]==null||root[k]!.Type==JTokenType.Null||root[k] is JObject);
         bool independentDensity=noodleExtensions&&(features&AnalysisFeatures.Density)!=0
             &&(features&(AnalysisFeatures.Average|AnalysisFeatures.Peak|AnalysisFeatures.Median|AnalysisFeatures.FirstNotes|AnalysisFeatures.ImportedDeaths|AnalysisFeatures.Reference|AnalysisFeatures.Squats))==0;
-        if(independentDensity)independentDensity=NoodleDensityProjection.Project(root,major,test.Characteristic);
+        if(independentDensity)independentDensity=NoodleDensityProjection.Project(root,major,test.Characteristic,token);
+        token.ThrowIfCancellationRequested();
         if(noodleExtensions&&mappingExtensions&&needNotes&&!independentDensity&&!combinedCanonicalNotes&&!combinedNominalNotes)
             throw new NotSupportedException("Combined extension density projection is unavailable");
         if(noodleExtensions&&needNotes)
         {
-            NoodlePositionDefinitions.ResolveNotes(root,major);
+            NoodlePositionDefinitions.ResolveNotes(root,major,token);
             NoodleZeroWorldRotation.Project(root,major,test.Characteristic);
         }
+        bool nominalPlayerTrack=noodleExtensions&&!mappingExtensions&&needNotes
+            &&(features&AnalysisFeatures.Reference)==0
+            &&(features&(AnalysisFeatures.Average|AnalysisFeatures.Peak|AnalysisFeatures.Median|AnalysisFeatures.FirstNotes))!=0
+            &&(NoodleNominalPlayerTrack.Project(root,major,test.Characteristic,needWalls,token)
+                ||NoodleNominalV2Player.Project(root,major,test.Characteristic,needWalls,token));
+        bool sharedWallProjection=false;
+        bool nominalVerticalPlayer=noodleExtensions&&!mappingExtensions&&needNotes&&!nominalPlayerTrack
+            &&(features&AnalysisFeatures.Reference)==0
+            &&(features&(AnalysisFeatures.Average|AnalysisFeatures.Peak|AnalysisFeatures.Median|AnalysisFeatures.FirstNotes))!=0
+            &&NoodleNominalVerticalPlayer.Project(root,major,test.Characteristic,needWalls,token,out sharedWallProjection);
+        nominalPlayerTrack|=nominalVerticalPlayer;
+        if(nominalPlayerTrack)orientation=false;
+        bool nominalUnitScale=noodleExtensions&&!mappingExtensions&&needNotes
+            &&(features&AnalysisFeatures.Reference)==0
+            &&(features&(AnalysisFeatures.Average|AnalysisFeatures.Peak|AnalysisFeatures.Median|AnalysisFeatures.FirstNotes))!=0
+            &&NoodleNominalUnitScale.Project(root,major,test.Characteristic);
+        if(nominalUnitScale)orientation=false;
+        bool nominalConstantScale=noodleExtensions&&!mappingExtensions&&needNotes&&!nominalUnitScale
+            &&(features&AnalysisFeatures.Reference)==0
+            &&(features&(AnalysisFeatures.Average|AnalysisFeatures.Peak|AnalysisFeatures.Median|AnalysisFeatures.FirstNotes))!=0
+            &&NoodleNominalConstantScale.Project(root,major,test.Characteristic,token);
+        if(nominalConstantScale)orientation=false;
+        bool decorativeNoteMotion=noodleExtensions&&!mappingExtensions&&needNotes
+            &&(features&AnalysisFeatures.Reference)==0
+            &&(features&(AnalysisFeatures.Average|AnalysisFeatures.Peak|AnalysisFeatures.Median|AnalysisFeatures.FirstNotes))!=0
+            &&NoodleDecorativeNoteMotion.Project(root,major,test.Characteristic);
+        if(decorativeNoteMotion)orientation=false;
+        bool nominalWorldRotation=noodleExtensions&&!mappingExtensions&&needNotes
+            &&(features&AnalysisFeatures.Reference)==0
+            &&(features&(AnalysisFeatures.Average|AnalysisFeatures.Peak|AnalysisFeatures.Median|AnalysisFeatures.FirstNotes))!=0
+            &&NoodleNominalWorldRotation.Project(root,major,test.Characteristic);
+        if(nominalWorldRotation)orientation=false;
+        bool nominalObjectScale=noodleExtensions&&!mappingExtensions&&needNotes
+            &&(features&AnalysisFeatures.Reference)==0
+            &&(features&(AnalysisFeatures.Average|AnalysisFeatures.Peak|AnalysisFeatures.Median|AnalysisFeatures.FirstNotes))!=0
+            &&NoodleNominalObjectScale.Project(root,major,test.Characteristic,token);
+        if(nominalObjectScale)orientation=false;
+        bool nominalTrackScale=noodleExtensions&&!mappingExtensions&&needNotes
+            &&(features&AnalysisFeatures.Reference)==0
+            &&(features&(AnalysisFeatures.Average|AnalysisFeatures.Peak|AnalysisFeatures.Median|AnalysisFeatures.FirstNotes))!=0
+            &&NoodleNominalTrackScale.Project(root,major,test.Characteristic,token);
+        if(nominalTrackScale)orientation=false;
+        var nominalRotationTracks=new HashSet<string>(StringComparer.Ordinal);
+        bool nominalTrackRotation=noodleExtensions&&!mappingExtensions&&needNotes
+            &&(features&AnalysisFeatures.Reference)==0
+            &&(features&(AnalysisFeatures.Average|AnalysisFeatures.Peak|AnalysisFeatures.Median|AnalysisFeatures.FirstNotes))!=0
+            &&NoodleNominalTrackRotation.ProjectCancelable(root,major,test.Characteristic,out nominalRotationTracks,token);
+        if(nominalTrackRotation)orientation=false;
+        bool nominalArcAnimation=noodleExtensions&&!mappingExtensions&&needNotes
+            &&(features&AnalysisFeatures.Reference)==0
+            &&(features&(AnalysisFeatures.Average|AnalysisFeatures.Peak|AnalysisFeatures.Median|AnalysisFeatures.FirstNotes))!=0
+            &&NoodleNominalArcAnimation.Project(root,major,test.Characteristic,token);
+        if(nominalArcAnimation)orientation=false;
+        token.ThrowIfCancellationRequested();
         bool wallInteraction=noodleExtensions&&needWalls&&NoodleWallInteraction.Project(root,major);
-        bool wallEntry=noodleExtensions&&needWalls&&NoodleWallEntry.Project(root,selected,major,bpm,jumpSettings);
+        bool emptyWallSet=noodleExtensions&&major is (2 or 3)&&!needNotes&&needWalls
+            &&test.Characteristic is ("Standard" or "Lawless" or "OneSaber" or "NoArrows")
+            &&(root[wallCollection]==null||root[wallCollection] is JArray inactiveWalls&&inactiveWalls.All(w=>w is JObject&&NoodleFakeData.IsFake(w,major)))
+            &&new[]{"customData","_customData"}.All(k=>root[k]==null||root[k]!.Type==JTokenType.Null||root[k] is JObject);
+        bool wallEntry=noodleExtensions&&needWalls&&!emptyWallSet&&NoodleWallEntry.Project(root,selected,major,bpm,jumpSettings);
         var nominalTracks=new HashSet<string>(StringComparer.Ordinal);
-        // Player/object transforms cannot create a crouch obstacle from an
-        // empty loaded collection. Fake arrays were already appended above.
-        if(noodleExtensions)NoodleStaticProfile.Validate(root,major,needNotes,needWalls&&!emptyWallSet,bpm,out nominalTracks);
-        bool wallLength=noodleExtensions&&needWalls&&NoodleWallData.HasLength(root,major);
+        // Player/object transforms cannot create a damaging obstacle from an
+        // inert collection: noninteractive walls removed, only fakes remain.
+        // Fake arrays were already appended above; explicit null is not empty.
+        if(noodleExtensions)NoodleStaticProfile.Validate(root,major,needNotes,needWalls&&!emptyWallSet,bpm,out nominalTracks,token,allowPropertyOnlyTracks:nominalPlayerTrack);
+        token.ThrowIfCancellationRequested();
+        bool wallLength=noodleExtensions&&needWalls&&!emptyWallSet&&NoodleWallData.HasLength(root,major);
         var correctedWallEnds=new Dictionary<JToken,float>();
-        string? squatJson=noodleExtensions&&(features&AnalysisFeatures.Squats)!=0?NoodleFakeData.WithoutFakeWalls(root,major):null;
-        if(!needNotes&&!wallLength)return new LoadedMap {HasNoodleGeometry=wallInteraction||wallEntry,Json=json,Bpm=bpm,Version=version,MappingExtensions=mappingExtensions,NoodleExtensions=noodleExtensions,Features=requirements.Select(r=>r=="Chroma"?"chroma":r=="Mapping Extensions"?"mapping-extensions":"noodle-static-subset").ToArray(),
+        string? squatJson=(features&AnalysisFeatures.Squats)!=0
+            ?noodleExtensions?NoodleFakeData.WithoutFakeWallsCancelable(root,major,token):SquatDocument.Create(root,token):null;
+        if(!needNotes&&!wallLength)return new LoadedMap {HasNoodleGeometry=emptyRealNotes||wallInteraction||wallEntry,Json=json,Bpm=bpm,Version=version,MappingExtensions=mappingExtensions,NoodleExtensions=noodleExtensions,Features=requirements.Select(r=>r=="Chroma"?"chroma":r=="Mapping Extensions"?"mapping-extensions":"noodle-static-subset").Concat(emptyRealNotes?new[]{"noodle-empty-real-notes"}:Array.Empty<string>()).ToArray(),
             SquatJson=squatJson,Input=new MapInput {Duration=needDuration?Duration():0}};
         JObject? audio = null; string? audioJson = null;
         if (major == 4)
         {
             string? audioFile=(string?)info["audio"]?["audioDataFilename"];
             if(string.IsNullOrWhiteSpace(audioFile))throw new NotSupportedException("Missing AudioData filename for v4 timing");
-            try{audioJson=documents==null?System.IO.File.ReadAllText(SafePath(test.Folder,audioFile)):documents.AudioJson??throw new NotSupportedException("Document AudioData is unavailable");}
+            try{audioJson=documents==null?(readAudio!=null?readAudio(audioFile):CancellationText.ReadFile(SafePath(test.Folder,audioFile),token)):documents.AudioJson??throw new NotSupportedException("Document AudioData is unavailable");}
             catch(Exception e) when(e is FileNotFoundException||e is DirectoryNotFoundException)
             {throw new NotSupportedException("AudioData file is missing for v4 timing",e);}
-            try{audio=JObject.Parse(audioJson);}
+            try{audio=CancellationJson.Parse(audioJson,token);}
             catch(Newtonsoft.Json.JsonException e){throw new NotSupportedException("Invalid AudioData JSON",e);}
             if(audio["bpmData"] is not JArray)throw new NotSupportedException("Missing or invalid AudioData BPM ranges");
             foreach(string collection in new[]{"colorNotes","colorNotesData","bombNotes","bombNotesData","arcs","arcsData","chains","chainsData","obstacles","obstaclesData"})
@@ -213,7 +389,7 @@ public static class LocalMap
         else
         {
             bool legacyBpm=major==2&&parsedVersion<new Version("2.5.0");
-            var events = major == 2 ? Items(root["_events"]).Where(e => I(e["_type"]) == 100 || legacyBpm&&I(e["_type"])==10) : Items(root["bpmEvents"]);
+            var events = major == 2 ? Items(root["_events"]).Where(e => I(e["_type"]) == 100 || legacyBpm&&timingPolicy==LegacyV2TimingPolicy.NativeDefault&&I(e["_type"])==10) : Items(root["bpmEvents"]);
             foreach (var e in events.OrderBy(e => F(e[major == 2 ? "_time" : "b"])))
             {
                 float beat = F(e[major == 2 ? "_time" : "b"]), next = legacyBpm&&I(e["_value"])!=0 ? I(e["_value"]) : F(e[major == 2 ? "_floatValue" : "m"]);
@@ -249,7 +425,7 @@ public static class LocalMap
             float movement=F(selected["_noteJumpMovementSpeed"]??selected["noteJumpMovementSpeed"]);
             string projection=NoodleWallData.Prepare(root,major,movement,Time,BeatAtTime,correctedWallEnds);
             if((features&AnalysisFeatures.Squats)!=0)squatJson=projection;
-            if(!needNotes)return new LoadedMap {Json=json,Bpm=bpm,Version=version,NoodleExtensions=true,SquatJson=squatJson,Features=new[]{"noodle-static-subset","noodle-short-wall-length"},Input=new MapInput {Duration=needDuration?Duration():0}};
+            if(!needNotes)return new LoadedMap {HasNoodleGeometry=emptyRealNotes,Json=json,Bpm=bpm,Version=version,NoodleExtensions=true,SquatJson=squatJson,Features=new[]{"noodle-static-subset","noodle-short-wall-length"}.Concat(emptyRealNotes?new[]{"noodle-empty-real-notes"}:Array.Empty<string>()).ToArray(),Input=new MapInput {Duration=needDuration?Duration():0}};
         }
         JToken IndexedData(string collection,JToken? index)
         {
@@ -262,30 +438,45 @@ public static class LocalMap
         }
         var notes = new List<MapNote>();
         HashSet<MapNote>? nominalMotionNotes=null;
+        HashSet<MapNote>? arcGravityOnlyNotes=null;
         Dictionary<MapNote,float>? legacyDirectionAngles=null;
-        var rawNotes=Items(root[major == 2 ? "_notes" : "colorNotes"]).ToList();
-        if((major==2||noodleExtensions)&&rawNotes.Zip(rawNotes.Skip(1),(a,b)=>F(a[major==2?"_time":"b"])>F(b[major==2?"_time":"b"])).Any(x=>x))
+        var rawNotes=new List<JToken>();
+        foreach(var raw in Items(root[major == 2 ? "_notes" : "colorNotes"]))
+        {token.ThrowIfCancellationRequested();rawNotes.Add(raw);}
+        bool unsorted=false;
+        if(major==2||noodleExtensions)for(int i=1;i<rawNotes.Count;i++)
         {
-            if(noodleExtensions)rawNotes=rawNotes.OrderBy(n=>F(n[major==2?"_time":"b"])).ToList();
-            else rawNotes.Sort((a,b)=>F(a["_time"]).CompareTo(F(b["_time"])));
+            token.ThrowIfCancellationRequested();
+            if(F(rawNotes[i-1][major==2?"_time":"b"])>F(rawNotes[i][major==2?"_time":"b"]))
+            {unsorted=true;break;}
+        }
+        if(unsorted)
+        {
+            if(noodleExtensions)rawNotes=CancellationSort.StableBy(rawNotes,n=>F(n[major==2?"_time":"b"]),token);
+            else CancellationSort.InPlace(rawNotes,(a,b)=>F(a["_time"]).CompareTo(F(b["_time"])),token);
         }
         foreach (var n in rawNotes)
         {
+            token.ThrowIfCancellationRequested();
             var data = major == 4 ? IndexedData("colorNotesData",n["i"]) : n;
             int color = I(data[major == 2 ? "_type" : "c"]);
             if (color != 0 && color != 1) continue;
             float beat = F(n[major == 2 ? "_time" : "b"]);
             bool motionFlags=noodleExtensions&&(NoodleMotionFlags.HasActive(data,major)
                 ||major==3&&NoodleNominalTracks.Assigned(data["customData"]?["track"],nominalTracks));
-            bool customRotation=orientation&&(motionFlags||new[]{"customData","_customData"}.Select(k=>data[k]).Where(t=>t!=null).OfType<JContainer>()
-                .SelectMany(t=>NoodleMetadataScope.OrientationProperties(t,major,noodleExtensions)).Any(p=>new[]{"rotation","localRotation","animation","position","coordinates","cutDirection","_rotation","_localRotation","_animation","_position","_cutDirection"}.Contains(p.Name)&&(!noodleExtensions||p.Name!="coordinates"&&p.Name!="_position"&&(major!=2||p.Name!="_cutDirection"))
-                    &&!(noodleExtensions&&(NoodleVisualEvents.IsNeutralObjectAnimation(p.Name,p.Value,major)||major==3&&NoodleV3NoteAliases.Contains(p.Name)))));
+            bool customRotation=orientation&&(motionFlags||HasCustomOrientation(data,major,noodleExtensions));
             notes.Add(new MapNote { IsFake=noodleExtensions&&NoodleFakeData.IsFake(data,major),Beat = beat, Time = Time(beat), X = I(data[major == 2 ? "_lineIndex" : "x"]), Y = I(data[major == 2 ? "_lineLayer" : "y"]), Color = color, Direction = I(data[major == 2 ? "_cutDirection" : "d"]),
                 CutDirectionAngleOffset=orientation?(customRotation?(float?)null:F(data["a"])):null });
             if(noodleExtensions)NoodleGeometry.Apply(notes.Last(),data,major);
             if(motionFlags){nominalMotionNotes??=new HashSet<MapNote>();nominalMotionNotes.Add(notes.Last());}
-            if(noodleExtensions&&major==3&&data["customData"]?["animation"]?["offsetPosition"] is JToken entryOffset
-                &&NoodleVectorCurve.TryRead(entryOffset,out var entryCurve)&&!entryCurve!.AlwaysZero)
+            if(noodleExtensions&&major==3&&data["customData"] is JObject gravityData
+                &&gravityData["disableNoteGravity"]?.Type==JTokenType.Boolean&&(bool)gravityData["disableNoteGravity"]!
+                &&!(gravityData["disableNoteLook"]?.Type==JTokenType.Boolean&&(bool)gravityData["disableNoteLook"]!)
+                &&(gravityData["animation"]==null||gravityData["animation"]!.Type==JTokenType.Null||gravityData["animation"] is JObject {Count:0})
+                &&!NoodleNominalTracks.Assigned(gravityData["track"],nominalTracks))
+            {(arcGravityOnlyNotes??=new HashSet<MapNote>()).Add(notes.Last());}
+            if(noodleExtensions&&major is (2 or 3)&&((data[major==2?"_customData":"customData"] as JObject)?[major==2?"_animation":"animation"] as JObject)?[major==2?"_position":"offsetPosition"] is JToken entryOffset
+                &&NoodleVectorCurve.TryReadCancelable(entryOffset,out var entryCurve,token)&&!entryCurve!.AlwaysZero)
             {
                 nominalMotionNotes??=new HashSet<MapNote>();nominalMotionNotes.Add(notes.Last());
             }
@@ -307,6 +498,7 @@ public static class LocalMap
         if(noodleExtensions)rawArcs=rawArcs.OrderBy(a=>F(a[major==2?"_headTime":"b"])).ToList();
         foreach (var arc in rawArcs)
         {
+            token.ThrowIfCancellationRequested();
             if(major==2)
             {
                 float head=F(arc["_headTime"]);
@@ -365,18 +557,31 @@ public static class LocalMap
             var rawBombs=major==2?rawNotes.Where(n=>I(n["_type"])==3):Items(root["bombNotes"]);
             foreach(var pair in bombs.Zip(rawBombs,(note,source)=>(note,source)))
             {
+                token.ThrowIfCancellationRequested();
                 pair.note.IsFake=NoodleFakeData.IsFake(pair.source,major);NoodleGeometry.Apply(pair.note,pair.source,major);
                 if(major==3&&(NoodleMotionFlags.HasActive(pair.source,major)
                     ||NoodleNominalTracks.Assigned(pair.source["customData"]?["track"],nominalTracks)))nominalBombMotion=true;
                 if(major==3&&pair.source["customData"]?["animation"]?["offsetPosition"] is JToken offset
-                    &&NoodleVectorCurve.TryRead(offset,out var curve)&&!curve!.AlwaysZero)nominalBombMotion=true;
+                    &&NoodleVectorCurve.TryReadCancelable(offset,out var curve,token)&&!curve!.AlwaysZero)nominalBombMotion=true;
             }
             bombs=bombs.OrderBy(n=>n.Beat).ToList();
         }
-        if(noodleExtensions)NoodleBurstPreparation.Validate(notes,bombs,arcs,chains);
-        var prepared=NotePreparation.Prepare(notes,bombs,arcs,chains,chainsBeforeArcs:major==4,prepareOrientation:orientation,preserveRawArcRoles:combinedCanonicalNotes);
-        if(nominalMotionNotes!=null&&nominalMotionNotes.Any(n=>n.ScoringType!=1||n.SliceCount!=1))
-            throw new NotSupportedException("Non-default motion on linked or chain notes has not been validated");
+        if(noodleExtensions)NoodleBurstPreparation.Validate(notes,bombs,arcs,chains,token);
+        var prepared=NotePreparation.Prepare(notes,bombs,arcs,chains,chainsBeforeArcs:major==4,prepareOrientation:orientation,preserveRawArcRoles:combinedCanonicalNotes,token:token);
+        token.ThrowIfCancellationRequested();
+        bool nominalArcGravity=false;
+        if(nominalMotionNotes!=null)
+        {
+            var linkedMotion=nominalMotionNotes.Where(n=>n.ScoringType!=1||n.SliceCount!=1).ToArray();
+            if(linkedMotion.Length>0)
+            {
+                nominalArcGravity=noodleExtensions&&!mappingExtensions&&version=="3.3.0"
+                    &&test.Characteristic is ("Standard" or "Lawless" or "OneSaber" or "NoArrows")
+                    &&(features&AnalysisFeatures.Reference)==0&&arcs.Count>0&&chains.Count==0
+                    &&arcGravityOnlyNotes!=null&&linkedMotion.All(n=>n.ScoringType is (2 or 3 or 6)&&n.SliceCount==1&&arcGravityOnlyNotes.Contains(n));
+                if(!nominalArcGravity)throw new NotSupportedException("Non-default motion on linked or chain notes has not been validated");
+            }
+        }
         // NoodleNoteData applies this override to already processed note rows.
         // Direction also affects swings when the first-note metric is hidden.
         if(legacyDirectionAngles!=null)foreach(var pair in legacyDirectionAngles)
@@ -388,6 +593,7 @@ public static class LocalMap
         var walls = new List<MapWall>();
         foreach (var w in includeSwingWindowWalls&&(features&(AnalysisFeatures.Average|AnalysisFeatures.Peak|AnalysisFeatures.Median|AnalysisFeatures.Reference))!=0?Items(root[major == 2 ? "_obstacles" : "obstacles"]):Enumerable.Empty<JToken>())
         {
+            token.ThrowIfCancellationRequested();
             var data = major == 4 ? IndexedData("obstaclesData",w["i"]) : w;
             float beat = F(w[major == 2 ? "_time" : "b"]), end = beat + F(data[major == 2 ? "_duration" : "d"]);
             int type = I(data["_type"]);
@@ -401,17 +607,32 @@ public static class LocalMap
             if((wall.Width>0||wall.InfluencesWindowEnd==true)&&wall.Duration>0)walls.Add(wall);
         }
         var mapFeatures = new List<string> { "v"+major };
+        if(major==2&&timingPolicy==LegacyV2TimingPolicy.CustomSaveData)mapFeatures.Add("custom-v2-timing");
+        if(legacyV15)mapFeatures.Add("legacy-v1.5");
         if(requirements.Contains("Chroma"))mapFeatures.Add("chroma");
         if(mappingExtensions)mapFeatures.Add("mapping-extensions");
         if(noodleExtensions)mapFeatures.Add("noodle-static-subset");
         if(independentDensity)mapFeatures.Add("noodle-density-only");
         if(combinedNominalNotes)mapFeatures.Add("noodle-nominal-notes");
+        if(nominalPlayerTrack)mapFeatures.Add("noodle-nominal-player-track");
+        if(nominalVerticalPlayer)mapFeatures.Add("noodle-nominal-vertical-player");
+        if(sharedWallProjection)mapFeatures.Add("noodle-nominal-shared-wall-track");
+        if(nominalUnitScale)mapFeatures.Add("noodle-nominal-unit-scale");
+        if(nominalConstantScale)mapFeatures.Add("noodle-nominal-constant-scale");
+        if(nominalWorldRotation)mapFeatures.Add("noodle-nominal-world-rotation");
+        if(nominalTrackRotation)mapFeatures.Add("noodle-nominal-track-rotation");
+        if(nominalTrackScale)mapFeatures.Add("noodle-nominal-track-scale");
+        if(nominalObjectScale)mapFeatures.Add("noodle-nominal-object-scale");
+        if(inertBombTracks)mapFeatures.Add("noodle-nominal-inert-bomb-tracks");
+        if(nominalArcGravity)mapFeatures.Add("noodle-nominal-arc-gravity");
+        if(nominalArcAnimation)mapFeatures.Add("noodle-nominal-arc-animation");
+        if(decorativeNoteMotion)mapFeatures.Add("noodle-decorative-note-motion");
         if (changes.Count > 1) mapFeatures.Add("bpm-changes");
         if (rawArcs.Count>0) mapFeatures.Add("arcs");
         if (Items(root[major==4?"chains":"burstSliders"]).Any()) mapFeatures.Add("chains");
         if (notes.Any(n => n.Direction==8)) mapFeatures.Add("dots");
         float duration = needDuration?Duration():0;
-        return new LoadedMap { HasNoodleChains=noodleExtensions&&chains.Count>0,HasNoodleGeometry=combinedCanonicalNotes||combinedNominalNotes||wallInteraction||wallEntry||nominalBombMotion||nominalMotionNotes?.Count>0||notes.Concat(bombs).Concat(arcs.Select(a=>a.Head)).Concat(chains.Select(a=>a.Head)).Any(n=>n.NoodleX.HasValue||n.NoodleY.HasValue)||arcs.Concat(chains).Any(a=>a.NoodleTailX.HasValue||a.NoodleTailY.HasValue),Json=json,SquatJson=squatJson, AudioJson=audioJson, Bpm=bpm, Version=version, MappingExtensions=mappingExtensions,NoodleExtensions=noodleExtensions,Features=mapFeatures.ToArray(), Input=new MapInput { Duration=duration, Notes=prepared, Walls=walls.OrderBy(w=>w.Time).ToArray() } };
+        return new LoadedMap { HasNoodleChains=noodleExtensions&&chains.Count>0,HasNoodleGeometry=inertBombTracks||nominalObjectScale||nominalTrackScale||nominalPlayerTrack||nominalConstantScale||nominalUnitScale||nominalArcAnimation||nominalTrackRotation||decorativeNoteMotion||nominalWorldRotation||combinedCanonicalNotes||combinedNominalNotes||wallInteraction||wallEntry||nominalBombMotion||nominalMotionNotes?.Count>0||notes.Concat(bombs).Concat(arcs.Select(a=>a.Head)).Concat(chains.Select(a=>a.Head)).Any(n=>n.NoodleX.HasValue||n.NoodleY.HasValue)||arcs.Concat(chains).Any(a=>a.NoodleTailX.HasValue||a.NoodleTailY.HasValue),Json=json,SquatJson=squatJson, AudioJson=audioJson, Bpm=bpm, Version=version, MappingExtensions=mappingExtensions,NoodleExtensions=noodleExtensions,Features=mapFeatures.ToArray(), Input=new MapInput { Duration=duration, Notes=prepared, Walls=walls.OrderBy(w=>w.Time).ToArray() } };
     }
     static float ReadDuration(JObject info,string folder)
     {

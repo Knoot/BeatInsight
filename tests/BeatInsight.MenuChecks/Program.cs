@@ -90,7 +90,8 @@ using(var coordinator=new SelectionCoordinator<string,string>(async (r,t)=> {
     Check(coordinator.Current.Status==SelectionStatus.Ready&&coordinator.Current.Request=="B","Stale unsupported/error result is ignored");
 }
 
-string scratch=BeatInsight.Tooling.LocalArtifacts.PathFor("menu-checks",Guid.NewGuid().ToString("N"));
+using var scratchDirectory=BeatInsight.Tooling.LocalArtifacts.CreateScratch("menu-checks");
+string scratch=scratchDirectory.Path;
 Directory.CreateDirectory(Path.Combine(scratch,"maps"));
 var info=JObject.Parse("""{"version":"4.0.1","audio":{"bpm":120,"songDuration":12},"difficultyBeatmaps":[{"characteristic":"Standard","difficulty":"Expert","beatmapDataFilename":"maps/Expert.dat"},{"characteristic":"Standard","difficulty":"Hard","beatmapDataFilename":"maps/Hard.dat"}]}""");
 string expert=Path.Combine(scratch,"maps","Expert.dat"),hard=Path.Combine(scratch,"maps","Hard.dat");
@@ -152,12 +153,49 @@ using(var visualReader=new StreamReader(visualStream))
 Check(AnalysisAvailabilityHints.Reason("Bundled map audio offsets have not been validated")=="Audio timing offsets for bundled maps are not supported yet.","Bundled offset refusal has a specific English explanation");
 Check(AnalysisAvailabilityHints.Reason("This beatmap data provider is not supported by the menu analyzer")=="This map's data source is not supported yet.","Unknown provider refusal has a specific English explanation");
 var documents=MapDocuments.Bundled(File.ReadAllText(expert),null,120,12,"Standard","Expert");
+FileSourceSnapshotChecks.Run(scratch,Check);
+LegacyTimingChecks.Run(Check);
+NominalUnitScaleChecks.Run(Check);
+NominalPlayerTrackChecks.Run(Check);
+NominalV2PlayerChecks.Run(Check);
+VerticalPlayerChecks.Run(Check);
+EmptyRealNoteChecks.Run(Check);
+NominalTrackScaleChecks.Run(Check);
+IsolationCancellationChecks.Run(Check);
+ValueCancellationChecks.Run(Check);
+DeserializerSnapshotChecks.Run(Check);
+NominalEventPreflightChecks.Run(Check);
+NominalArcGravityChecks.Run(Check);
+NominalObjectScaleChecks.Run(Check);
+InertBombTrackChecks.Run(Check);
+{
+    string json="""{"_version":"1.5.0","_notes":[{"_time":2,"_lineIndex":0,"_lineLayer":0,"_type":0,"_cutDirection":1}],"_events":[],"_obstacles":[{"_time":3,"_duration":2,"_lineIndex":1,"_width":2,"_type":1}]}""";
+    var legacyDocuments=MapDocuments.Bundled(json,null,120,12,"Standard","Expert");
+    var legacyResult=SelectedMapAnalyzer.Load(new SelectedMapRequest("legacy-v15","Standard","Expert",3,"",features:new MenuVisibility().Features,documents:legacyDocuments));
+    Check(legacyResult.MapVersion=="1.5.0"&&legacyResult.NoteError==null&&legacyResult.SquatCount==1&&!legacyResult.IndependentDensity,"Legacy 1.5 menu exposes ordinary metrics and crouch count");
+    Check(legacyResult.BeatmapSha256==BeatmapFingerprint.Compute(json)&&legacyResult.Duration==12,"Legacy 1.5 menu preserves immutable source fingerprint and supplied duration");
+}
+{
+    string json="""{"version":"3.3.0","colorNotes":[{"b":2,"x":0,"y":0,"c":0,"d":1}],"customData":{"fakeColorNotes":[],"fakeBombNotes":[],"fakeObstacles":[],"fakeBurstSliders":[]}}""";
+    var emptyCollections=MapDocuments.Bundled(json,null,120,12,"Standard","Expert");
+    var result=SelectedMapAnalyzer.Load(new SelectedMapRequest("empty-fake-collections","Standard","Expert",3,"",features:new MenuVisibility().Features,documents:emptyCollections));
+    Check(result.NoteError==null&&result.SquatError==null&&result.SquatCount==0&&!result.IndependentDensity&&result.Corrected.Segments.Length==90,"Empty fake collections render ordinary metrics and zero squats without a fallback");
+    Check(result.BeatmapSha256==BeatmapFingerprint.Compute(json)&&emptyCollections.BeatmapJson==json,"Empty fake collection admission preserves the original source fingerprint");
+}
+CancellationJsonChecks.Run(Check);
+SquatDocumentChecks.Run(Check);
+CancellationTextChecks.Run(Check);
+CancellationSortChecks.Run(Check);
+ReadOnlyTrackScopeChecks.Run(Check);
+FakeWallDocumentChecks.Run(Check);
+await CancellationJsonChecks.RunCoordinatorAsync(Check);
+using var memoryWorkCancellation=new CancellationTokenSource();
 var filesBefore=Directory.GetFiles(scratch,"*",SearchOption.AllDirectories).Order().ToArray();
 for(int memoryMask=0;memoryMask<256;memoryMask++)
 {
     var features=(AnalysisFeatures)memoryMask;
     var diskResult=SelectedMapAnalyzer.Load(new SelectedMapRequest("custom_level_TEST","Standard","Expert",3,expert,legacyFile,ownFile,features:features));
-    var memoryResult=await SelectedMapAnalyzer.LoadAsync(new SelectedMapRequest("custom_level_TEST","Standard","Expert",3,"not-on-disk.dat",legacyFile,ownFile,features:features,documents:documents),CancellationToken.None);
+    var memoryResult=await SelectedMapAnalyzer.LoadAsync(new SelectedMapRequest("custom_level_TEST","Standard","Expert",3,"not-on-disk.dat",legacyFile,ownFile,features:features,documents:documents),memoryWorkCancellation.Token);
     Check(JsonConvert.SerializeObject(memoryResult)==JsonConvert.SerializeObject(diskResult),"Memory/file selection parity including fingerprint and history: "+memoryMask);
 }
 Check(Directory.GetFiles(scratch,"*",SearchOption.AllDirectories).Order().SequenceEqual(filesBefore),"Memory analysis creates no map files");
@@ -317,6 +355,10 @@ foreach(int major in new[]{2,3})
         $"v{major} unsupported note indices stay hidden while own timed history remains read-only");
     var player=(JObject)root.DeepClone();player[customKey]=new JObject {[major==2?"_customEvents":"customEvents"]=new JArray(new JObject {
         [major==2?"_time":"b"]=0,[major==2?"_type":"t"]="AssignPlayerToTrack",[major==2?"_data":"d"]=new JObject {[major==2?"_track":"track"]="player"}})};
+    ((JArray)player[customKey]![major==2?"_customEvents":"customEvents"]!).Add(new JObject {
+        [major==2?"_time":"b"]=0,[major==2?"_type":"t"]="AnimateTrack",
+        [major==2?"_data":"d"]=new JObject {[major==2?"_track":"track"]="player",
+            [major==2?"_position":"offsetPosition"]=new JArray(1,0,0)}});
     File.WriteAllText(file,player.ToString());var playerPartial=Read(menuFeatures);
     Check(playerPartial.NoteError!=null&&playerPartial.IndependentDensity&&playerPartial.Corrected.LeftBins.Length==0
         &&SelectedMapPresentation.Create(playerPartial,DrawColor.White,DrawColor.White).Left==null,
@@ -350,6 +392,22 @@ foreach(int major in new[]{2,3})
         &&zeroWalls.BeatmapSha256==BeatmapFingerprint.Compute(emptyPlayer.ToString()),$"v{major} zero-wall fallback preserves timed own history and source identity");
     var hiddenZero=Read(menuFeatures&~AnalysisFeatures.Squats);
     Check(hiddenZero.SquatCount==null&&hiddenZero.SquatError==null&&hiddenZero.NoteError!=null,$"v{major} hidden zero counter is not computed");
+    foreach(string inertKind in new[]{"fake","noninteractive","mixed","fake-array"})
+    {
+        var inert=(JObject)emptyPlayer.DeepClone();
+        var fakeWall=(JObject)root[wallKey]![0]!.DeepClone();fakeWall[customKey]=new JObject{[major==2?"_fake":"NE_fake"]=true};
+        var ignoredWall=(JObject)root[wallKey]![0]!.DeepClone();ignoredWall[customKey]=new JObject{[major==2?"_interactable":"uninteractable"]=major==3};
+        inert[wallKey]=inertKind=="noninteractive"?new JArray(ignoredWall):inertKind=="mixed"?new JArray(fakeWall,ignoredWall):new JArray(fakeWall);
+        if(inertKind=="fake-array"&&major==3){inert[wallKey]=new JArray();inert[customKey]!["fakeObstacles"]=new JArray(fakeWall);}
+        File.WriteAllText(file,inert.ToString());
+        var inertResult=SelectedMapAnalyzer.Load(new SelectedMapRequest("independent-walls","Standard","Expert",3,file,legacyFile,partialHistory,features:menuFeatures));var inertView=SelectedMapPresentation.Create(inertResult,DrawColor.White,DrawColor.White);
+        Check(inertResult.SquatCount==0&&inertResult.SquatError==null&&inertResult.NoteError!=null&&inertResult.IndependentDensity
+            &&inertView.Squats=="0"&&inertView.Average=="—"&&inertView.Left==null,$"v{major} {inertKind} walls cannot require a player-space collision proof for zero");
+        Check(inertResult.BeatmapSha256==BeatmapFingerprint.Compute(inert.ToString())&&File.ReadAllText(partialHistory)==historySnapshot
+            &&inertResult.LegacyHistoryStatus=="note-analysis-unavailable"&&inertResult.DeathMarkers.Any(m=>m.Source=="beatinsight"),$"v{major} inert zero retains source identity, readonly timed history and note barrier");
+        var inertHidden=Read(menuFeatures&~AnalysisFeatures.Squats);
+        Check(inertHidden.SquatCount==null&&inertHidden.SquatError==null,$"v{major} hidden inert counter is not computed");
+    }
     emptyPlayer[wallKey]=root[wallKey]!.DeepClone();File.WriteAllText(file,emptyPlayer.ToString());
     Check(Read(menuFeatures).SquatCount==null,$"v{major} one obstacle restores the player-motion collision barrier");
 }
@@ -378,8 +436,119 @@ foreach(int major in new[]{2,3})
         &&nominal.BeatmapSha256==BeatmapFingerprint.Compute(source.ToString())&&File.ReadAllText(historyPath)==snapshot,"Nominal metrics preserve graph/source identity and read-only history while keeping Legacy indices closed");
 
 }
+{
+    var metadata=JObject.Parse("""{"version":"4.0.1","audio":{"bpm":120,"songDuration":12},"difficultyBeatmaps":[{"characteristic":"Standard","difficulty":"Expert","beatmapDataFilename":"map.dat","customData":{"requirements":["Noodle Extensions"]}}]}""");
+    var source=JObject.Parse("""{"version":"3.3.0","colorNotes":[{"b":2,"x":0,"y":0,"c":0,"d":8,"customData":{"worldRotation":[0,30,0]}},{"b":4,"x":1,"y":1,"c":1,"d":4}],"obstacles":[]}""");
+    string historyPath=Path.Combine(scratch,"nominal-world-rotation",DeathHistoryStore.FileName);
+    DeathHistoryStore.Append(historyPath,new DeathRecord{Id="nominal-rotation-death",MapKey=PlayHistory.Key("nominal-world-rotation",3,"Standard"),SongTimeSeconds=3,Date=3000});
+    string snapshot=File.ReadAllText(historyPath);
+    var all=new MenuVisibility().Features;
+    SelectedMapAnalysis ReadRotation(AnalysisFeatures features)=>SelectedMapAnalyzer.Load(new SelectedMapRequest("nominal-world-rotation","Standard","Expert",3,"",legacyFile,historyPath,
+        features:features,documents:new MapDocuments(metadata.ToString(),source.ToString(),file:"map.dat")));
+    var result=ReadRotation(all);var view=SelectedMapPresentation.Create(result,DrawColor.White,DrawColor.White);
+    Check(result.NoteError==null&&result.SquatError==null&&result.SquatCount==0&&!result.IndependentDensity,"Nominal world rotation preserves independently validated zero walls");
+    Check(view.Average!="—"&&view.Peak!="—"&&view.Median!="—"&&view.Left?.Direction==8&&view.Right?.Direction==4
+        &&view.Left.RotationZ==null&&view.Right.RotationZ==null&&view.Colors.Length==90,"World-rotated first arrows/dots keep raw direction and unknown physical tilt");
+    Check(result.LegacyHistoryStatus=="extension-positions-unverified"&&result.DeathMarkers.All(m=>m.Source!="legacy")
+        &&result.DeathMarkers.Any(m=>m.Source=="beatinsight"&&m.NormalizedPosition==.25)&&result.BeatmapSha256==BeatmapFingerprint.Compute(source.ToString())
+        &&File.ReadAllText(historyPath)==snapshot,"Nominal world rotation keeps own timed deaths read-only and Legacy indices closed");
+    var hidden=ReadRotation(AnalysisFeatures.Average|AnalysisFeatures.OwnDeaths);
+    Check(hidden.NoteError==null&&hidden.FirstLeftNote==null&&hidden.FirstRightNote==null&&hidden.Corrected.Segments.Length==0
+        &&hidden.Corrected.LeftPeak==0&&hidden.MedianLeft==0&&hidden.SquatCount==null,"Hidden world-rotation metrics stay uncomputed");
+    source["obstacles"]=JArray.Parse("""[{"b":2,"x":0,"y":2,"w":4,"h":3,"d":2,"customData":{"localRotation":[15,0,0]}}]""");
+    var partial=ReadRotation(all);var partialView=SelectedMapPresentation.Create(partial,DrawColor.White,DrawColor.White);
+    Check(partial.NoteError==null&&partial.SquatCount==null&&partial.SquatError!=null&&partialView.Squats=="—"
+        &&partialView.Average!="—"&&partial.Corrected.Segments.SequenceEqual(result.Corrected.Segments),"Nominal world rotation cannot admit unsupported wall pitch");
+    bool referenceBlocked=false;try{ReadRotation(AnalysisFeatures.All);}catch(NotSupportedException){referenceBlocked=true;}
+    Check(referenceBlocked,"Nominal rotation does not open Reference analysis");
+}
+{
+    var metadata=JObject.Parse("""{"version":"4.0.1","audio":{"bpm":120,"songDuration":12},"difficultyBeatmaps":[{"characteristic":"Standard","difficulty":"Expert","beatmapDataFilename":"map.dat","customData":{"requirements":["Noodle Extensions"]}}]}""");
+    var source=JObject.Parse("""{"version":"3.3.0","colorNotes":[{"b":2,"x":0,"y":0,"c":0,"d":1},{"b":4,"x":1,"y":1,"c":1,"d":8}],"obstacles":[],"customData":{"fakeColorNotes":[{"b":2,"x":2,"y":2,"c":0,"d":8,"customData":{"NE_fake":false,"track":"decorative","animation":{"definitePosition":[[0,10,500,0]],"scale":[[20,20,20,0]]},"disableNoteLook":true,"_disableNoteGravity":false}}],"customEvents":[{"b":0,"t":"AnimateTrack","d":{"track":"decorative","localRotation":[90,0,0]}}]}}""");
+    source["customData"]!["fakeBombNotes"]=JArray.Parse("""[{"b":4,"x":1,"y":1,"customData":{"track":"decorative","animation":{"scale":[[50,50,50,0]]},"disableNoteGravity":true}}]""");
+    string historyPath=Path.Combine(scratch,"decorative-note-motion",DeathHistoryStore.FileName);
+    DeathHistoryStore.Append(historyPath,new DeathRecord{Id="decorative-motion-death",MapKey=PlayHistory.Key("decorative-note-motion",3,"Standard"),SongTimeSeconds=3,Date=3000});
+    string snapshot=File.ReadAllText(historyPath);
+    SelectedMapAnalysis ReadDecorative(AnalysisFeatures features)=>SelectedMapAnalyzer.Load(new SelectedMapRequest("decorative-note-motion","Standard","Expert",3,"",legacyFile,historyPath,
+        features:features,documents:new MapDocuments(metadata.ToString(),source.ToString(),file:"map.dat")));
+    var result=ReadDecorative(new MenuVisibility().Features);var view=SelectedMapPresentation.Create(result,DrawColor.White,DrawColor.White);
+    Check(result.NoteError==null&&result.SquatCount==0&&result.SquatError==null&&!result.IndependentDensity
+        &&result.Corrected.LeftBins.Sum()==1&&result.Corrected.RightBins.Sum()==1&&Math.Abs(result.Corrected.Segments.Sum()*12/90-2)<1e-4,"Animated fake arrays cannot add real swings or density to the menu");
+    Check(view.Left?.Direction==1&&view.Right?.Direction==8&&view.Left.RotationZ==null&&view.Right.RotationZ==null&&view.Average!="—"&&view.Median!="—","Decorative motion exposes raw first arrows/dots with unknown tilt");
+    Check(result.LegacyHistoryStatus=="extension-positions-unverified"&&result.DeathMarkers.All(m=>m.Source!="legacy")
+        &&result.DeathMarkers.Any(m=>m.Source=="beatinsight"&&m.NormalizedPosition==.25)&&result.BeatmapSha256==BeatmapFingerprint.Compute(source.ToString())
+        &&File.ReadAllText(historyPath)==snapshot,"Decorative note projection preserves source identity and readonly timed deaths");
+    var hidden=ReadDecorative(AnalysisFeatures.Median|AnalysisFeatures.OwnDeaths);
+    Check(hidden.Corrected.Segments.Length==0&&hidden.FirstLeftNote==null&&hidden.Corrected.LeftAverage==0&&hidden.Corrected.LeftPeak==0
+        &&hidden.MedianLeft==1&&hidden.SquatCount==null,"Decorative projection computes only requested metrics");
+    source["colorNotes"]![0]!["customData"]=new JObject{["track"]="decorative"};
+    var shared=ReadDecorative(new MenuVisibility().Features);
+    Check(shared.NoteError==null&&!shared.IndependentDensity&&shared.SquatCount==0&&shared.FirstLeftNote?.CutDirectionAngleOffset==null,"Shared orientation-only track supplies nominal real-note values after validated fake projection");
+}
+{
+    var metadata=JObject.Parse("""{"version":"4.0.1","audio":{"bpm":120,"songDuration":12},"difficultyBeatmaps":[{"characteristic":"Standard","difficulty":"Expert","beatmapDataFilename":"map.dat","customData":{"requirements":["Noodle Extensions"]}}]}""");
+    var source=JObject.Parse("""{"version":"3.3.0","colorNotes":[{"b":2,"x":0,"y":0,"c":0,"d":1,"customData":{"worldRotation":[-5,0,0],"disableNoteLook":true,"animation":{"offsetPosition":[[-20,30,40,-0.99],[0,0,0,0.3]]}}},{"b":4,"c":1,"d":8}],"obstacles":[]}""");
+    var all=new MenuVisibility().Features;
+    SelectedMapAnalysis ReadNegative(AnalysisFeatures features)=>SelectedMapAnalyzer.Load(new SelectedMapRequest("negative-entry","Standard","Expert",3,"",legacyFile,ownFile,
+        features:features,documents:new MapDocuments(metadata.ToString(),source.ToString(),file:"map.dat")));
+    var result=ReadNegative(all);var view=SelectedMapPresentation.Create(result,DrawColor.White,DrawColor.White);
+    Check(result.NoteError==null&&result.SquatCount==0&&view.Average!="—"&&view.Median!="—"&&view.Colors.Length==90,"Negative entry frames preserve restored nominal metrics and graph");
+    Check(view.Left?.Direction==1&&view.Left.RotationZ==null&&result.LegacyHistoryStatus=="extension-positions-unverified"&&result.BeatmapSha256==BeatmapFingerprint.Compute(source.ToString()),"Negative entry keeps raw first direction, unknown tilt, source hash and closed Legacy indices");
+    var hidden=ReadNegative(AnalysisFeatures.Median);
+    Check(hidden.FirstLeftNote==null&&hidden.Corrected.Segments.Length==0&&hidden.Corrected.LeftAverage==0&&hidden.SquatCount==null&&hidden.MedianLeft==1,"Negative entry computes only visible metric groups");
+    source["colorNotes"]![0]!["customData"]!["animation"]!["offsetPosition"]![1]![3]=.5;
+    var blocked=ReadNegative(all);
+    Check(blocked.NoteError!=null&&blocked.IndependentDensity&&blocked.SquatCount==0,"Negative first time never admits motion restored at nominal contact boundary");
+}
 DrawColor leftColor=new DrawColor(.8f,.1f,.2f),rightColor=new DrawColor(.1f,.6f,1);
+{
+    var metadata=JObject.Parse("""{"version":"4.0.1","audio":{"bpm":120,"songDuration":12},"difficultyBeatmaps":[{"characteristic":"Standard","difficulty":"Expert","beatmapDataFilename":"map.dat","customData":{"requirements":["Noodle Extensions"]}}]}""");
+    var source=JObject.Parse("""{"_version":"2.6.0","_notes":[{"_time":2,"_lineIndex":0,"_lineLayer":0,"_type":0,"_cutDirection":0,"_customData":{"_cutDirection":237,"_animation":{"_position":[[-1.5,-0.5,0,-0.99],[0,0,0,0.3]]}}},{"_time":4,"_lineIndex":1,"_lineLayer":1,"_type":1,"_cutDirection":8}],"_obstacles":[]}""");
+    SelectedMapAnalysis ReadV2Entry(AnalysisFeatures features)=>SelectedMapAnalyzer.Load(new SelectedMapRequest("legacy-entry","Standard","Expert",3,"",legacyFile,ownFile,
+        features:features,documents:new MapDocuments(metadata.ToString(),source.ToString(),file:"map.dat")));
+    var result=ReadV2Entry(new MenuVisibility().Features);var view=SelectedMapPresentation.Create(result,DrawColor.White,DrawColor.White);
+    Check(result.NoteError==null&&result.SquatCount==0&&view.Average!="—"&&view.Colors.Length==90&&view.Left?.Direction==1&&view.Left.RotationZ==null,"Legacy entry exposes nominal metrics and raw override direction with unknown physical tilt");
+    Check(result.LegacyHistoryStatus=="extension-positions-unverified"&&result.BeatmapSha256==BeatmapFingerprint.Compute(source.ToString()),"Legacy entry keeps exact source identity and closes imported note indices");
+    var hidden=ReadV2Entry(AnalysisFeatures.Median);
+    Check(hidden.FirstLeftNote==null&&hidden.Corrected.Segments.Length==0&&hidden.SquatCount==null&&hidden.MedianLeft==1,"Legacy entry does not calculate hidden groups");
+    source["_notes"]![0]!["_customData"]!["_animation"]!["_position"]![1]![3]=.5;
+    var blocked=ReadV2Entry(new MenuVisibility().Features);
+    Check(blocked.NoteError!=null&&blocked.IndependentDensity&&blocked.SquatCount==0,"Unrestored legacy motion retains independent density and zero walls");
+    Check(ReadV2Entry(AnalysisFeatures.Squats).SquatCount==0,"Hidden legacy note motion is not inspected by a walls-only request");
+}
 string privateDiagnostic="Unexpected parser failure <b>PRIVATE_DIAGNOSTIC_PAYLOAD</b>";
+Check(AnalysisAvailabilityHints.Reason("Negative Noodle wall dimensions are not supported (obstacles[0])")=="Walls with negative dimensions are not supported yet.","Signed wall refusal has a specific English hint without raw JSON paths");
+{
+    var metadata=JObject.Parse("""{"version":"4.0.1","audio":{"bpm":120,"songDuration":12},"difficultyBeatmaps":[{"characteristic":"Standard","difficulty":"Expert","beatmapDataFilename":"map.dat","customData":{"requirements":["Noodle Extensions"]}}]}""");
+    var source=JObject.Parse("""{"version":"3.3.0","colorNotes":[{"b":2,"c":0,"d":1},{"b":4,"c":1,"d":8}],"obstacles":[{"b":2,"x":1,"y":2,"d":1,"w":-2,"h":3}]}""");
+    SelectedMapAnalysis ReadSigned(AnalysisFeatures features)=>SelectedMapAnalyzer.Load(new SelectedMapRequest("signed-wall","Standard","Expert",3,"",features:features,
+        documents:new MapDocuments(metadata.ToString(),source.ToString(),file:"map.dat")));
+    var result=ReadSigned(new MenuVisibility().Features);var view=SelectedMapPresentation.Create(result,DrawColor.White,DrawColor.White);
+    Check(result.SquatCount==null&&result.SquatError=="Negative Noodle wall dimensions are not supported"&&view.Squats=="—","Unvalidated signed base dimensions render a dash instead of a zero squat count");
+    Check(result.NoteError==null&&view.Average!="—"&&view.Colors.Length==90,"Signed wall refusal preserves independently available note metrics and graph");
+    var hidden=ReadSigned(AnalysisFeatures.FirstNotes);
+    Check(hidden.NoteError==null&&hidden.FirstLeftNote!=null&&hidden.SquatCount==null&&hidden.SquatError==null,"A first-note-only request does not inspect signed wall geometry");
+    source["obstacles"]![0]!["customData"]=new JObject{["NE_fake"]=true};
+    Check(ReadSigned(new MenuVisibility().Features).SquatCount==0,"Fake signed wall exclusion retains a proven zero counter");
+}
+{
+    var metadata=JObject.Parse("""{"version":"4.0.1","audio":{"bpm":120,"songDuration":12},"difficultyBeatmaps":[{"characteristic":"Standard","difficulty":"Expert","beatmapDataFilename":"map.dat","customData":{"requirements":["Noodle Extensions","Chroma"]}}]}""");
+    var source=JObject.Parse("""{"version":"3.3.0","colorNotes":[{"b":2,"x":0,"y":0,"c":0,"d":1,"customData":{"track":"notes"}},{"b":4,"x":1,"y":1,"c":1,"d":8}],"obstacles":[],"customData":{"customEvents":[{"b":0,"t":"AnimateTrack","d":{"track":"notes","localRotation":[[0,0,0,0],[960,0,0,1]],"repeat":2}},{"b":1,"t":"AnimateTrack","d":{}}]}}""");
+    string history=Path.Combine(scratch,"track-rotation",DeathHistoryStore.FileName);
+    DeathHistoryStore.Append(history,new DeathRecord{Id="track-rotation-death",MapKey=PlayHistory.Key("track-rotation",3,"Standard"),SongTimeSeconds=3,Date=3000});
+    string historySnapshot=File.ReadAllText(history);
+    SelectedMapAnalysis ReadTrackRotation(AnalysisFeatures features)=>SelectedMapAnalyzer.Load(new SelectedMapRequest("track-rotation","Standard","Expert",3,"",legacyFile,history,
+        features:features,documents:new MapDocuments(metadata.ToString(),source.ToString(),file:"map.dat")));
+    var result=ReadTrackRotation(new MenuVisibility().Features);var view=SelectedMapPresentation.Create(result,DrawColor.White,DrawColor.White);
+    Check(result.NoteError==null&&view.Average!="—"&&view.Median!="—"&&view.Colors.Length==90&&result.SquatCount==0,"Track orientation retains nominal statistics, graph and independent zero walls");
+    Check(view.Left?.Direction==1&&view.Right?.Direction==8&&view.Left.RotationZ==null&&view.Right.RotationZ==null,"Track orientation exposes raw first arrows/dots with unknown physical tilt");
+    Check(result.LegacyHistoryStatus=="extension-positions-unverified"&&result.DeathMarkers.Any(m=>m.Source=="beatinsight")&&result.BeatmapSha256==BeatmapFingerprint.Compute(source.ToString())&&File.ReadAllText(history)==historySnapshot,"Track orientation keeps source identity and read-only timed history with imported indices closed");
+    var hidden=ReadTrackRotation(AnalysisFeatures.Median);
+    Check(hidden.Corrected.Segments.Length==0&&hidden.FirstLeftNote==null&&hidden.SquatCount==null&&hidden.MedianLeft==1,"Track orientation respects hidden metric groups");
+    source["customData"]!["environment"]=JArray.Parse("""[{"id":"fixture","lookupMethod":"Exact","track":"notes"}]""");
+    var blocked=ReadTrackRotation(new MenuVisibility().Features);
+    Check(blocked.NoteError!=null&&blocked.IndependentDensity&&blocked.SquatCount==0,"Shared scene binding remains unsupported while independent values survive");
+}
 Check(!AnalysisAvailabilityHints.Reason(privateDiagnostic).Contains("PRIVATE_DIAGNOSTIC_PAYLOAD")&&!AnalysisAvailabilityHints.Reason(privateDiagnostic).Contains("<"),
     "Unknown diagnostics cannot leak exception details or rich-text markup into tooltips");
 string rotationDiagnostic="Unsupported gameplay data: worldRotation (<b>PRIVATE_DIAGNOSTIC_PAYLOAD</b>)";
@@ -585,6 +754,18 @@ var entryLoaded=LocalMap.Load(LocalMap.CaseFromFile(wallEntryFile,"Standard","Ex
 Check(entryLoaded.Json==wallEntryMap.ToString()&&entryLoaded.HasNoodleGeometry&&JObject.Parse(entryLoaded.SquatJson!)["obstacles"]![0]!["customData"]!["animation"]!["offsetPosition"]==null,"Wall projection preserves original JSON and isolates validated squat input");
 Check(EntryRead(wallEntryMap,null).SquatCount==null&&EntryRead(wallEntryMap,new JumpSettingsSnapshot(0,0,.5f)).SquatCount==null,"Unknown movement never assumes normal/default wall timing");
 Check(EntryRead(wallEntryMap,new JumpSettingsSnapshot(1,0,.1f,true)).SquatCount==null,"Fixed jump setting can make the same wall entry overlap contact");
+foreach(bool speedOverride in new[]{false,true})
+{
+    var changed=(JObject)wallEntryMap.DeepClone();var custom=changed["obstacles"]![0]!["customData"]!;
+    custom[speedOverride?"noteJumpMovementSpeed":"noteJumpStartBeatOffset"]=speedOverride?80:2;
+    var settings=new JumpSettingsSnapshot(1,0,speedOverride?4:.5f,true);
+    custom["animation"]!["offsetPosition"]![1]![3]=speedOverride?.489f:.482f;
+    var blocked=EntryRead(changed,settings);
+    Check(blocked.SquatCount==null&&blocked.SquatError!=null&&blocked.Corrected.LeftAverage==entryAccepted.Corrected.LeftAverage,
+        "Fixed-time object override requires restored wall entry under both provider clocks: "+speedOverride);
+    custom["animation"]!["offsetPosition"]![1]![3]=.25f;
+    Check(EntryRead(changed,settings).SquatCount==1,"Wall entry restored under both override clocks remains available: "+speedOverride);
+}
 Check(SelectedMapRequest.SelectionIdentity("wall-entry",3,"Standard",AnalysisFeatures.Squats,knownMovement)!=SelectedMapRequest.SelectionIdentity("wall-entry",3,"Standard",AnalysisFeatures.Squats,new JumpSettingsSnapshot(0,0,.5f)),"Song movement gate participates in selection identity");
 foreach(string invalid in new[]{"long","z-motion","late","rotation","scale","track","time","length","variable","tempo","environment","object-speed","object-offset"})
 {
@@ -610,6 +791,19 @@ foreach(var value in new[]{(Speed:0f,Half:.5f,Jump:1f),(Speed:20f,Half:0f,Jump:1
 {
     bool rejectedMovement=false;try{_ =WallJumpMovement.FromMeasured(value.Speed,value.Half,value.Jump);}catch(NotSupportedException){rejectedMovement=true;}
     Check(rejectedMovement,"Unusable measured runtime movement cannot authorize wall entry");
+}
+{
+    var metadata=JObject.Parse("""{"version":"4.0.1","audio":{"bpm":120,"songDuration":8},"difficultyBeatmaps":[{"characteristic":"Standard","difficulty":"Expert","beatmapDataFilename":"map.dat","customData":{"requirements":["Noodle Extensions"]}}]}""");
+    var source=JObject.Parse("""{"version":"3.3.0","colorNotes":[{"b":2,"x":0,"y":0,"c":0,"d":1,"customData":{"disableNoteGravity":true,"animation":{"offsetPosition":[[1,2,3,0],[0,0,0,0.3]]}}},{"b":4,"x":1,"y":1,"c":0,"d":0},{"b":6,"x":2,"y":0,"c":1,"d":8}],"sliders":[{"b":2,"x":0,"y":0,"c":0,"d":1,"tb":4,"tx":1,"ty":1,"tc":0,"customData":{"disableNoteGravity":true,"animation":{"offsetPosition":[[0,4,3,0],[0,0,0,0.8]]}}}]}""");
+    SelectedMapAnalysis ReadArc(AnalysisFeatures features)=>SelectedMapAnalyzer.Load(new SelectedMapRequest("nominal-arc","Standard","Expert",3,"",features:features,documents:new MapDocuments(metadata.ToString(),source.ToString(),file:"map.dat")));
+    var result=ReadArc(new MenuVisibility().Features);
+    Check(result.NoteError==null&&!result.IndependentDensity&&result.Corrected.LeftBins.Any(v=>v>0),"Nominal arc motion exposes validated note statistics through the actual menu selection path");
+    Check(result.SquatCount==0&&result.SquatError==null,"Nominal arc statistics do not hide an independently proven empty wall set");
+    Check(result.FirstLeftNote!=null&&result.FirstLeftNote.CutDirectionAngleOffset==null&&result.LegacyHistoryStatus=="extension-positions-unverified","Nominal arc menu presentation keeps physical tilt unknown and Legacy indices closed");
+    Check(ReadArc(AnalysisFeatures.FirstNotes).FirstLeftNote!=null,"A first-note-only request can use the nominal arc profile");
+    source["sliders"]![0]!["customData"]!["animation"]!["scale"]=new JArray(2,2,2);
+    var invalid=ReadArc(new MenuVisibility().Features);
+    Check(invalid.NoteError!=null&&invalid.SquatCount==0,"Unknown arc channels retain independent counters while withholding note statistics");
 }
 Console.WriteLine($"Passed {checks} menu selection/rendering checks; no VR/game process or user history used.");
 

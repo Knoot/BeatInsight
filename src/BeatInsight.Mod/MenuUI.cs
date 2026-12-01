@@ -32,6 +32,11 @@ public sealed class MenuUI:MonoBehaviour
     bool reportFooter;
     ColorSchemesSettings? colors;
     OverrideEnvironmentSettings? environments;
+#if BEATINSIGHT_GAME_1_44_1
+    PlayerDataModel? playerModel;
+    bool paletteDirty;
+    internal static void PaletteSettingsChanged(){if(current!=null)current.paletteDirty=true;}
+#endif
     MenuRenderData data=new MenuRenderData();
     MenuVisibility visibility=new();
     internal static void SettingsChanged()
@@ -65,8 +70,14 @@ public sealed class MenuUI:MonoBehaviour
             go.AddComponent<LayoutElement>().ignoreLayout=true;
             display.actionButton=(RectTransform)display.view.actionButton.transform;
             var player=(PlayerDataModel)AccessTools.Field(typeof(StandardLevelDetailViewController),"_playerDataModel").GetValue(owner);
-            display.colors=player.playerData.colorSchemesSettings;display.colors.didChangeOverrideSettingsEvent+=display.PaletteChanged;
-            display.environments=player.playerData.overrideEnvironmentSettings;display.environments.didChangeOverrideSettingsEvent+=display.PaletteChanged;
+            display.colors=player.playerData.colorSchemesSettings;
+            display.environments=player.playerData.overrideEnvironmentSettings;
+#if BEATINSIGHT_GAME_1_44_1
+            display.playerModel=player;
+#else
+            display.colors.didChangeOverrideSettingsEvent+=display.PaletteChanged;
+            display.environments.didChangeOverrideSettingsEvent+=display.PaletteChanged;
+#endif
             display.panel=display.Graphic("Statistics",MenuDrawing.PanelHeight);
             display.graph=display.Graphic("Song density",MenuDrawing.GraphHeight);
             // Keep the compact timeline outside native layout groups; its
@@ -232,7 +243,19 @@ public sealed class MenuUI:MonoBehaviour
         {lastWidth=width;lastRowHeight=rowHeight;LayoutRebuilder.ForceRebuildLayoutImmediate(rowContainer);Draw();}
     }
 
-    void LateUpdate()=>Position();
+    void LateUpdate()
+    {
+        Position();
+#if BEATINSIGHT_GAME_1_44_1
+        if(paletteDirty&&playerModel!=null)
+        {
+            paletteDirty=false;
+            colors=playerModel.playerData.colorSchemesSettings;
+            environments=playerModel.playerData.overrideEnvironmentSettings;
+            PaletteChanged();
+        }
+#endif
+    }
 
     void PositionFooter()
     {
@@ -446,8 +469,13 @@ public sealed class MenuUI:MonoBehaviour
         foreach(var item in shifted)if(item.Key!=null&&item.Key.anchoredPosition==item.Value.Applied)item.Key.anchoredPosition=item.Value.Original;
         shifted.Clear();
         data=new MenuRenderData();hints.Clear();layoutScratch.Clear();
-        if(colors!=null){colors.didChangeOverrideSettingsEvent-=PaletteChanged;colors=null;}
-        if(environments!=null){environments.didChangeOverrideSettingsEvent-=PaletteChanged;environments=null;}
+#if BEATINSIGHT_GAME_1_44_1
+        playerModel=null;paletteDirty=false;
+#else
+        if(colors!=null)colors.didChangeOverrideSettingsEvent-=PaletteChanged;
+        if(environments!=null)environments.didChangeOverrideSettingsEvent-=PaletteChanged;
+#endif
+        colors=null;environments=null;
     }
     void OnDestroy(){Restore();if(ReferenceEquals(current,this))current=null;}
 }

@@ -17,8 +17,14 @@ static class NoodleNativeData
         if(customData==null)
         {
             string dataPath=Path.Combine(gameRoot,"Plugins/CustomJSONData.dll"),extensionPath=Path.Combine(gameRoot,"Plugins/NoodleExtensions.dll");
-            if(Comparison.HashFile(dataPath)!="4F9F8EFD8012159D8995B6D936E3C21B6AA6A35E319686FA3E9B04C2B6331F7C"||
-                Comparison.HashFile(extensionPath)!="FE50124E33631EED7ECB78EA1A19BB7EA64CC12974B0298DAD991672C2ABDA95")throw new InvalidDataException("Reinspect changed Noodle/custom data deserializer");
+            string extensionHash=Comparison.HashFile(extensionPath);
+            // FakeNotesJson's fields and five method bodies match across these
+            // game builds; this admits the decoder, not other Noodle mechanics.
+            bool knownExtension=BeatInsight.Formats.LocalMap.GameVersion=="1.44.1"
+                ?extensionHash=="E7E2C71D1DC7EA0FFCCAE93D2BF073871362D43B44E31582BC130D8C51D31140"
+                :extensionHash is "FE50124E33631EED7ECB78EA1A19BB7EA64CC12974B0298DAD991672C2ABDA95" or "27AEA38F44F70D3E0EC4A1893E958BCC2FE3F5E4C6247FE780B331CB4C1F8B89";
+            if(Comparison.HashFile(dataPath)!="4F9F8EFD8012159D8995B6D936E3C21B6AA6A35E319686FA3E9B04C2B6331F7C"||!knownExtension)
+                throw new InvalidDataException("Reinspect changed Noodle/custom data deserializer");
             var loadedCustomData=AssemblyLoadContext.Default.LoadFromAssemblyPath(dataPath);
             var extension=AssemblyLoadContext.Default.LoadFromAssemblyPath(extensionPath);
             var deserializer=loadedCustomData.GetType("CustomJSONData.CustomBeatmap.CustomJSONDataDeserializer",true)!;

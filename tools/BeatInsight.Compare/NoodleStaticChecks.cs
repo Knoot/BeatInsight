@@ -78,7 +78,7 @@ static class NoodleStaticChecks
         }
         string assembly=Path.Combine(gameRoot,"Plugins/NoodleExtensions.dll");
         string? extensionHash=File.Exists(assembly)?Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(assembly))):null;
-        if(extensionHash!=null&&extensionHash!="FE50124E33631EED7ECB78EA1A19BB7EA64CC12974B0298DAD991672C2ABDA95")
+        if(extensionHash!=null&&extensionHash is not ("FE50124E33631EED7ECB78EA1A19BB7EA64CC12974B0298DAD991672C2ABDA95" or "27AEA38F44F70D3E0EC4A1893E958BCC2FE3F5E4C6247FE780B331CB4C1F8B89"))
             throw new InvalidDataException("Noodle Extensions changed; reinspect nominal row processing before comparing the subset");
         return new {schemaVersion=1,profileVersion=BeatInsight.Formats.LocalMap.AnalysisProfileVersion,cases,failed,rejected,gameStarted=false,userHistoryRead=false,referenceRole="raw-loader-compatibility-diagnostic-only",fullExtensionRuntime="not-tested",
             inspectedExtensionSha256=extensionHash,

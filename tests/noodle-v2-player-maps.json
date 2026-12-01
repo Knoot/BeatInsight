@@ -1,0 +1,34 @@
+{
+  "maps": [
+    {
+      "Folder": "2530a (Küzdj az Álmodért (Fight for your dreams) - Mystream HBL)",
+      "Characteristic": "Standard",
+      "Difficulty": "ExpertPlus",
+      "File": "ExpertPlusStandard.dat"
+    },
+    {
+      "Folder": "26ad0 (The Glorious Octagon of Destiny - TheGo...)",
+      "Characteristic": "Standard",
+      "Difficulty": "ExpertPlus",
+      "File": "ExpertPlusStandard.dat"
+    },
+    {
+      "Folder": "27126 (Running Up That Hill - Raydz & eeethan)",
+      "Characteristic": "Standard",
+      "Difficulty": "ExpertPlus",
+      "File": "ExpertPlusStandard.dat"
+    },
+    {
+      "Folder": "321a2 (influx - Phøenix)",
+      "Characteristic": "Standard",
+      "Difficulty": "Hard",
+      "File": "HardStandard.dat"
+    },
+    {
+      "Folder": "321a2 (influx - Phøenix)",
+      "Characteristic": "Standard",
+      "Difficulty": "ExpertPlus",
+      "File": "ExpertPlusStandard.dat"
+    }
+  ]
+}

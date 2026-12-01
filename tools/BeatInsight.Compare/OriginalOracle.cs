@@ -41,9 +41,10 @@ sealed class OriginalOracle
         string pp = ReferenceFiles.Get("Preview",gameRoot);
         string analysisType="";
         LevelHash = Hash(lp); PreviewHash = Hash(pp);
+        bool modern=BeatInsight.Formats.LocalMap.GameVersion=="1.44.1";
         foreach(var dependency in new Dictionary<string,string> {
-            ["BeatmapCore.dll"]="22AFA4502CBBF85A4265F20A91E983AAD45ADEC3B3A9D45C4AB4C406D5DA02D1",
-            ["DataModels.dll"]="B95112A1A581F52070195B419600591C98ADFB5E225DCB49C819F69B61C703B8" })
+            ["BeatmapCore.dll"]=modern?"E90E0202E4E824B05BC6FCE18D027C76906FD37278F1772646E49698C7260D03":"22AFA4502CBBF85A4265F20A91E983AAD45ADEC3B3A9D45C4AB4C406D5DA02D1",
+            ["DataModels.dll"]=modern?"7705D53DA0F668920A69AB6827CBE9A5F739C0470BBF0538199A1FD396DB72EF":"B95112A1A581F52070195B419600591C98ADFB5E225DCB49C819F69B61C703B8" })
             if(Hash(Path.Combine(gameRoot,"Beat Saber_Data/Managed",dependency.Key))!=dependency.Value)
                 throw new InvalidDataException($"Game dependency changed: {dependency.Key}. Reinspect the loader.");
         if (LevelHash != "3FF93B02DB8D59A65E017D57D1D0AD1B64A5C4D8141B934ACD079DFE7186EF74" ||

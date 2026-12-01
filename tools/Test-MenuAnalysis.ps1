@@ -29,13 +29,21 @@ function Get-AvailableManifestCases([string]$Name){
 $cache=Get-BeatInsightSetting NuGetPackageRoot
 foreach($project in @('BeatInsight.Checks','BeatInsight.MenuChecks','BeatInsight.MemoryChecks')){
     $extra=@();if($project -eq 'BeatInsight.MenuChecks'){$extra=@('--','--preview',(Join-Path $OutputDirectory 'ui-preview.svg'))}
-    & dotnet run --project (Join-Path $workspace "tests/$project") --artifacts-path (Join-Path $OutputDirectory '.checks') "-p:RestoreSources=$cache" -p:NuGetAudit=false @extra | Tee-Object -FilePath (Join-Path $OutputDirectory "$project.txt")
+    & dotnet run --project (Join-Path $workspace "tests/$project") --artifacts-path (Join-Path $OutputDirectory '.checks') "-p:RestoreSources=$cache" -p:NuGetAudit=false -p:UseAppHost=false @extra | Tee-Object -FilePath (Join-Path $OutputDirectory "$project.txt")
     if($LASTEXITCODE){throw "Checks failed: $project"}
 }
 & (Join-Path $PSScriptRoot 'Test-MapSelection.ps1') -OutputDirectory (Join-Path $OutputDirectory 'map-selection')
+& (Join-Path $PSScriptRoot 'Test-TestPlaylist.ps1') -OutputDirectory (Join-Path $OutputDirectory 'playlist')
 $artifacts=Join-Path $OutputDirectory '.oracle'
 & dotnet build (Join-Path $PSScriptRoot 'BeatInsight.Compare') --artifacts-path $artifacts --source $cache -p:NuGetAudit=false "-p:GameRoot=$GameRoot" --verbosity quiet
 if($LASTEXITCODE){throw 'Comparison build failed.'}
+& dotnet (Join-Path $artifacts 'bin/BeatInsight.Compare/debug/BeatInsight.Compare.dll') $GameRoot --check-legacy-format-routing (Join-Path $OutputDirectory 'legacy-format-routing.json')
+if($LASTEXITCODE){throw 'Native legacy format routing checks failed.'}
+$customTimingCases=Join-Path $OutputDirectory 'custom-v2-timing-cases.json'
+$customTimingRequests=@(Get-AvailableManifestCases 'custom-v2-timing-maps.json')
+ConvertTo-Json -InputObject $customTimingRequests -Depth 5|Set-Content -LiteralPath $customTimingCases -Encoding utf8NoBOM
+& dotnet (Join-Path $artifacts 'bin/BeatInsight.Compare/debug/BeatInsight.Compare.dll') $GameRoot --check-custom-v2-timing (Join-Path $OutputDirectory 'custom-v2-timing.json') $customTimingCases
+if($LASTEXITCODE){throw 'Installed custom v2 timing checks failed.'}
 & (Join-Path $PSScriptRoot 'Test-LocalArtifacts.ps1') -Binary (Join-Path $artifacts 'bin/BeatInsight.Compare/debug/BeatInsight.Compare.dll')
 
 & dotnet (Join-Path $artifacts 'bin/BeatInsight.Compare/debug/BeatInsight.Compare.dll') --check-ordinary-warning-cost (Join-Path $OutputDirectory 'ordinary-warning-cost.json')
@@ -50,6 +58,37 @@ if($LASTEXITCODE){throw 'Ordinary wall layer conversion/spawn checks failed.'}
 if($LASTEXITCODE){throw 'Installed row/copy/mirror composition checks failed.'}
 & dotnet (Join-Path $artifacts 'bin/BeatInsight.Compare/debug/BeatInsight.Compare.dll') $GameRoot --check-heck-map (Join-Path $OutputDirectory 'heck-map.json')
 if($LASTEXITCODE){throw 'Installed Heck map deserialization checks failed.'}
+& dotnet (Join-Path $artifacts 'bin/BeatInsight.Compare/debug/BeatInsight.Compare.dll') $GameRoot --check-environment-filter (Join-Path $OutputDirectory 'environment-filter.json')
+if($LASTEXITCODE){throw 'Installed environment selection predicate checks failed.'}
+& dotnet (Join-Path $artifacts 'bin/BeatInsight.Compare/debug/BeatInsight.Compare.dll') $GameRoot --check-noodle-circular-easing (Join-Path $OutputDirectory 'noodle-circular-easing.json')
+if($LASTEXITCODE){throw 'Installed circular easing boundary checks failed.'}
+& dotnet (Join-Path $artifacts 'bin/BeatInsight.Compare/debug/BeatInsight.Compare.dll') $GameRoot --check-noodle-cubic-easing (Join-Path $OutputDirectory 'noodle-cubic-easing.json')
+if($LASTEXITCODE){throw 'Installed cubic easing value and exact normalized endpoint checks failed.'}
+$arcClockCases=Join-Path $OutputDirectory 'arc-clock-cases.json'
+$arcClockRequests=@(Get-AvailableManifestCases 'noodle-arc-entry-maps.json')
+ConvertTo-Json -InputObject $arcClockRequests -Depth 5|Set-Content -LiteralPath $arcClockCases -Encoding utf8NoBOM
+$arcClockArgs=@();if($arcClockRequests.Count){$arcClockArgs=@($arcClockCases)}
+& dotnet (Join-Path $artifacts 'bin/BeatInsight.Compare/debug/BeatInsight.Compare.dll') $GameRoot --check-noodle-arc-clock (Join-Path $OutputDirectory 'noodle-arc-clock.json') @arcClockArgs
+if($LASTEXITCODE){throw 'Installed arc normalized clock checks failed.'}
+& dotnet (Join-Path $artifacts 'bin/BeatInsight.Compare/debug/BeatInsight.Compare.dll') $GameRoot --check-noodle-arc-head (Join-Path $OutputDirectory 'noodle-arc-head.json')
+if($LASTEXITCODE){throw 'Installed arc head matching/NJS checks failed.'}
+& dotnet (Join-Path $artifacts 'bin/BeatInsight.Compare/debug/BeatInsight.Compare.dll') $GameRoot --check-noodle-arc-consumers (Join-Path $OutputDirectory 'noodle-arc-consumers.json')
+if($LASTEXITCODE){throw 'Installed direct arc/note consumer edge audit failed.'}
+& dotnet (Join-Path $artifacts 'bin/BeatInsight.Compare/debug/BeatInsight.Compare.dll') $GameRoot --check-noodle-arc-data-isolation (Join-Path $OutputDirectory 'noodle-arc-data-isolation.json')
+if($LASTEXITCODE){throw 'Installed note/arc context data isolation checks failed.'}
+& dotnet (Join-Path $artifacts 'bin/BeatInsight.Compare/debug/BeatInsight.Compare.dll') $GameRoot --check-noodle-arc-init (Join-Path $OutputDirectory 'noodle-arc-init.json')
+if($LASTEXITCODE){throw 'Installed arc movement Init/postfix checks failed.'}
+if($arcClockRequests.Count){
+    & dotnet (Join-Path $artifacts 'bin/BeatInsight.Compare/debug/BeatInsight.Compare.dll') $GameRoot --check-noodle-arc-pose (Join-Path $OutputDirectory 'noodle-arc-pose.json') $arcClockCases
+    if($LASTEXITCODE){throw 'Installed position-only arc pose composition checks failed.'}
+    & dotnet (Join-Path $artifacts 'bin/BeatInsight.Compare/debug/BeatInsight.Compare.dll') $GameRoot --check-noodle-arc-animation-rows (Join-Path $OutputDirectory 'noodle-arc-animation-rows.json') $arcClockCases
+    if($LASTEXITCODE){throw 'Installed arc animation row invariance checks failed.'}
+}
+& dotnet (Join-Path $artifacts 'bin/BeatInsight.Compare/debug/BeatInsight.Compare.dll') $GameRoot --check-noodle-empty-track-events (Join-Path $OutputDirectory 'noodle-empty-track-events.json')
+if($LASTEXITCODE){throw 'Empty track event deserialization/dispatch checks failed.'}
+& dotnet (Join-Path $artifacts 'bin/BeatInsight.Compare/debug/BeatInsight.Compare.dll') $GameRoot --check-noodle-v2-saved-events (Join-Path $OutputDirectory 'noodle-v2-saved-events.json')
+if($LASTEXITCODE){throw 'V2 saved event loader/registration checks failed.'}
+& (Join-Path $PSScriptRoot 'Inspect-ObstacleCreation.ps1') -GameRoot $GameRoot -Output (Join-Path $OutputDirectory 'obstacle-creation.json')
 $visualCases=Join-Path $OutputDirectory 'visual-track-cases'
 New-Item -ItemType Directory -Path $visualCases|Out-Null
 $visualIndex=0
@@ -87,6 +126,11 @@ $emptyWallRequests=@(Get-AvailableManifestCases 'noodle-empty-wall-maps.json')
 ConvertTo-Json -InputObject $emptyWallRequests -Depth 5|Set-Content -LiteralPath $emptyWallCases -Encoding utf8NoBOM
 & dotnet (Join-Path $artifacts 'bin/BeatInsight.Compare/debug/BeatInsight.Compare.dll') $GameRoot --check-noodle-empty-walls (Join-Path $OutputDirectory 'noodle-empty-walls.json') $emptyWallCases
 if($LASTEXITCODE){throw 'Independent empty wall counter checks failed.'}
+$inertWallCases=Join-Path $OutputDirectory 'inert-wall-cases.json'
+$inertWallRequests=@(Get-AvailableManifestCases 'noodle-inert-wall-maps.json')
+ConvertTo-Json -InputObject $inertWallRequests -Depth 5|Set-Content -LiteralPath $inertWallCases -Encoding utf8NoBOM
+& dotnet (Join-Path $artifacts 'bin/BeatInsight.Compare/debug/BeatInsight.Compare.dll') $GameRoot --check-noodle-inert-walls (Join-Path $OutputDirectory 'noodle-inert-walls.json') $inertWallCases
+if($LASTEXITCODE){throw 'Native fake/noninteractive wall exclusion and independent zero counter checks failed.'}
 & dotnet (Join-Path $artifacts 'bin/BeatInsight.Compare/debug/BeatInsight.Compare.dll') $GameRoot --check-noodle-format-routing (Join-Path $OutputDirectory 'noodle-format-routing.json')
 if($LASTEXITCODE){throw 'Installed custom format routing boundary checks failed.'}
 & dotnet (Join-Path $artifacts 'bin/BeatInsight.Compare/debug/BeatInsight.Compare.dll') $GameRoot --check-noodle-wall-intervals (Join-Path $OutputDirectory 'noodle-wall-intervals.json')
@@ -96,6 +140,59 @@ $combinedRequests=@(Get-AvailableManifestCases 'noodle-combined-density-maps.jso
 ConvertTo-Json -InputObject $combinedRequests -Depth 5|Set-Content -LiteralPath $combinedCases -Encoding utf8NoBOM
 & dotnet (Join-Path $artifacts 'bin/BeatInsight.Compare/debug/BeatInsight.Compare.dll') $GameRoot --check-noodle-combined-density (Join-Path $OutputDirectory 'noodle-combined-density.json') $combinedCases
 if ($LASTEXITCODE -ne 0) { throw 'Combined density checks failed' }
+$verticalPairCases=Join-Path $OutputDirectory 'vertical-pair-cases.json'
+$verticalPairRequests=@(Get-AvailableManifestCases 'noodle-vertical-player-maps.json')
+ConvertTo-Json -InputObject $verticalPairRequests -Depth 5|Set-Content -LiteralPath $verticalPairCases -Encoding utf8NoBOM
+& dotnet (Join-Path $artifacts 'bin/BeatInsight.Compare/debug/BeatInsight.Compare.dll') $GameRoot --audit-noodle-vertical-pairs (Join-Path $OutputDirectory 'noodle-vertical-pairs.json') $verticalPairCases
+if($LASTEXITCODE){throw 'Counterfactual paired vertical translation checks failed.'}
+$playerRowCases=Join-Path $OutputDirectory 'player-row-cases.json'
+$playerRowRequests=@(Get-AvailableManifestCases 'noodle-player-row-maps.json')
+ConvertTo-Json -InputObject $playerRowRequests -Depth 5|Set-Content -LiteralPath $playerRowCases -Encoding utf8NoBOM
+& dotnet (Join-Path $artifacts 'bin/BeatInsight.Compare/debug/BeatInsight.Compare.dll') $GameRoot --audit-noodle-player-rows (Join-Path $OutputDirectory 'noodle-player-rows.json') $playerRowCases
+if($LASTEXITCODE){throw 'Native player binding and paired row checks failed.'}
+$parentRowCases=Join-Path $OutputDirectory 'player-parent-row-cases.json'
+$parentRowRequests=@(Get-AvailableManifestCases 'noodle-player-parent-maps.json')
+ConvertTo-Json -InputObject $parentRowRequests -Depth 5|Set-Content -LiteralPath $parentRowCases -Encoding utf8NoBOM
+& dotnet (Join-Path $artifacts 'bin/BeatInsight.Compare/debug/BeatInsight.Compare.dll') $GameRoot --audit-noodle-player-rows (Join-Path $OutputDirectory 'noodle-player-parent-rows.json') $parentRowCases
+if($LASTEXITCODE){throw 'Native player-parent registry and paired source row checks failed.'}
+$chromaV2Cases=Join-Path $OutputDirectory 'chroma-v2-registration-cases.json'
+$chromaV2Requests=@(Get-AvailableManifestCases 'chroma-v2-registration-maps.json')
+ConvertTo-Json -InputObject $chromaV2Requests -Depth 5|Set-Content -LiteralPath $chromaV2Cases -Encoding utf8NoBOM
+& dotnet (Join-Path $artifacts 'bin/BeatInsight.Compare/debug/BeatInsight.Compare.dll') $GameRoot --audit-chroma-v2-registration (Join-Path $OutputDirectory 'chroma-v2-registration.json') $chromaV2Cases
+if($LASTEXITCODE){throw 'Native v2 Chroma registration activation/filter matrix failed.'}
+$v3PlayerCases=Join-Path $OutputDirectory 'v3-player-inventory-cases.json'
+$v3PlayerRequests=@(Get-AvailableManifestCases 'noodle-v3-player-maps.json')
+ConvertTo-Json -InputObject $v3PlayerRequests -Depth 5|Set-Content -LiteralPath $v3PlayerCases -Encoding utf8NoBOM
+& dotnet (Join-Path $artifacts 'bin/BeatInsight.Compare/debug/BeatInsight.Compare.dll') $GameRoot --audit-noodle-v3-player-inventory (Join-Path $OutputDirectory 'noodle-v3-player-inventory.json') $v3PlayerCases
+if($LASTEXITCODE){throw 'Native v3 player inventory and source row preservation checks failed.'}
+$v2PlayerCases=Join-Path $OutputDirectory 'v2-player-row-cases.json'
+$v2PlayerRequests=@(Get-AvailableManifestCases 'noodle-v2-player-maps.json')
+ConvertTo-Json -InputObject $v2PlayerRequests -Depth 5|Set-Content -LiteralPath $v2PlayerCases -Encoding utf8NoBOM
+& dotnet (Join-Path $artifacts 'bin/BeatInsight.Compare/debug/BeatInsight.Compare.dll') $GameRoot --audit-noodle-v2-player-rows (Join-Path $OutputDirectory 'noodle-v2-player-rows.json') $v2PlayerCases
+if($LASTEXITCODE){throw 'Native v2 player binding and paired source row checks failed.'}
+& dotnet (Join-Path $artifacts 'bin/BeatInsight.Compare/debug/BeatInsight.Compare.dll') $GameRoot --audit-noodle-v2-player-clocks (Join-Path $OutputDirectory 'noodle-v2-player-clocks.json') $v2PlayerCases
+if($LASTEXITCODE){throw 'Native v2 player assignment clocks and zero-duration position dispatch checks failed.'}
+& dotnet (Join-Path $artifacts 'bin/BeatInsight.Compare/debug/BeatInsight.Compare.dll') $GameRoot --audit-noodle-v2-player-motion (Join-Path $OutputDirectory 'noodle-v2-player-motion.json') $v2PlayerCases
+if($LASTEXITCODE){throw 'Native v2 player position iterators and explicit replacement checks failed.'}
+& dotnet (Join-Path $artifacts 'bin/BeatInsight.Compare/debug/BeatInsight.Compare.dll') $GameRoot --check-noodle-inert-bomb-tracks (Join-Path $OutputDirectory 'noodle-inert-bomb-tracks.json')
+if($LASTEXITCODE){throw 'Native inert bomb-track nominal row checks failed.'}
+& dotnet (Join-Path $artifacts 'bin/BeatInsight.Compare/debug/BeatInsight.Compare.dll') $GameRoot --check-noodle-constant-scale (Join-Path $OutputDirectory 'noodle-constant-scale-consumption.json')
+if($LASTEXITCODE){throw 'Installed constant scale constructor/interpolation checks failed.'}
+$emptyNoteCases=Join-Path $OutputDirectory 'empty-note-cases.json'
+$emptyNoteRequests=@(Get-AvailableManifestCases 'noodle-empty-note-maps.json')
+ConvertTo-Json -InputObject $emptyNoteRequests -Depth 5|Set-Content -LiteralPath $emptyNoteCases -Encoding utf8NoBOM
+& dotnet (Join-Path $artifacts 'bin/BeatInsight.Compare/debug/BeatInsight.Compare.dll') $GameRoot --audit-noodle-empty-notes (Join-Path $OutputDirectory 'noodle-empty-notes.json') $emptyNoteCases
+if($LASTEXITCODE){throw 'Native fake-only zero stream checks failed.'}
+$trackScaleCases=Join-Path $OutputDirectory 'track-scale-cases.json'
+$trackScaleRequests=@(Get-AvailableManifestCases 'noodle-track-scale-maps.json')
+ConvertTo-Json -InputObject $trackScaleRequests -Depth 5|Set-Content -LiteralPath $trackScaleCases -Encoding utf8NoBOM
+& dotnet (Join-Path $artifacts 'bin/BeatInsight.Compare/debug/BeatInsight.Compare.dll') $GameRoot --audit-noodle-track-scale-rows (Join-Path $OutputDirectory 'noodle-track-scale-rows.json') $trackScaleCases
+if($LASTEXITCODE){throw 'Native nominal track scale and linked gravity row checks failed.'}
+$unitScaleCases=Join-Path $OutputDirectory 'unit-scale-cases.json'
+$unitScaleRequests=@(Get-AvailableManifestCases 'noodle-unit-scale-maps.json')
+ConvertTo-Json -InputObject $unitScaleRequests -Depth 5|Set-Content -LiteralPath $unitScaleCases -Encoding utf8NoBOM
+& dotnet (Join-Path $artifacts 'bin/BeatInsight.Compare/debug/BeatInsight.Compare.dll') $GameRoot --audit-noodle-unit-scale-rows (Join-Path $OutputDirectory 'noodle-unit-scale-rows.json') $unitScaleCases
+if($LASTEXITCODE){throw 'Native paired unit scale row checks failed.'}
 $globalRowCases=Join-Path $OutputDirectory 'global-row-cases.json'
 $globalRowRequests=@(Get-AvailableManifestCases 'noodle-global-row-audit-maps.json')
 ConvertTo-Json -InputObject $globalRowRequests -Depth 5|Set-Content -LiteralPath $globalRowCases -Encoding utf8NoBOM
@@ -178,7 +275,10 @@ if($LASTEXITCODE){throw 'Identity scale animation checks failed.'}
 if($LASTEXITCODE){throw 'Scale composition/collision bounds checks failed.'}
 & dotnet (Join-Path $artifacts 'bin/BeatInsight.Compare/debug/BeatInsight.Compare.dll') $GameRoot --check-menu-data $MapsRoot (Join-Path $workspace 'tests/checkpoint-maps.json') (Join-Path $OutputDirectory 'checkpoint.json')
 if($LASTEXITCODE){throw 'Menu data checkpoint comparison failed.'}
-& dotnet (Join-Path $artifacts 'bin/BeatInsight.Compare/debug/BeatInsight.Compare.dll') $GameRoot --check-rare-formats (Join-Path $OutputDirectory 'rare-formats.json')
+$legacyCases=Join-Path $OutputDirectory 'legacy-v15-cases.json'
+$legacySelected=@(Get-AvailableManifestCases 'legacy-v15-maps.json')
+ConvertTo-Json -InputObject $legacySelected -Depth 6|Set-Content -LiteralPath $legacyCases -Encoding utf8NoBOM
+& dotnet (Join-Path $artifacts 'bin/BeatInsight.Compare/debug/BeatInsight.Compare.dll') $GameRoot --check-rare-formats (Join-Path $OutputDirectory 'rare-formats.json') $legacyCases
 if($LASTEXITCODE){throw 'Rare-format comparison failed.'}
 & dotnet (Join-Path $artifacts 'bin/BeatInsight.Compare/debug/BeatInsight.Compare.dll') $GameRoot --check-audio-data (Join-Path $OutputDirectory 'audio-data.json')
 if($LASTEXITCODE){throw 'AudioData comparison failed.'}
@@ -233,6 +333,27 @@ if(Test-Path -LiteralPath (Join-Path $GameRoot 'Plugins/MappingExtensions.dll'))
 & dotnet (Join-Path $artifacts 'bin/BeatInsight.Compare/debug/BeatInsight.Compare.dll') $GameRoot --check-note-diagnostics (Join-Path $OutputDirectory 'mod/package/Plugins/BeatInsight.dll') (Join-Path $OutputDirectory 'note-diagnostics-cost.json')
 if($LASTEXITCODE){throw 'Packaged note diagnostic guard/allocation checks failed.'}
 ConvertTo-Json -InputObject $missingManifestMaps.ToArray() -Depth 5|Set-Content -LiteralPath (Join-Path $OutputDirectory 'missing-manifest-maps.json') -Encoding utf8NoBOM
+$profile=& dotnet (Join-Path $artifacts 'bin/BeatInsight.Compare/debug/BeatInsight.Compare.dll') --profile-version
+if($LASTEXITCODE -or $profile -notmatch '^\d+$'){throw 'Cannot identify validated analysis profile.'}
+$dependencies=@('Plugins/NoodleExtensions.dll','Plugins/Heck.dll','Plugins/Chroma.dll','Plugins/CustomJSONData.dll','Plugins/MappingExtensions.dll','Beat Saber_Data/Managed/Main.dll')
+$summary=[ordered]@{
+    schemaVersion=1
+    status='passed'
+    analysisProfileVersion=[int]$profile
+    completedUtc=[DateTime]::UtcNow.ToString('O')
+    gameStarted=$false
+    userHistoryModified=$false
+    dependencies=@(foreach($relative in $dependencies){
+        $path=Join-Path $GameRoot $relative
+        if(Test-Path -LiteralPath $path -PathType Leaf){@{file=$relative;sha256=(Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash}}
+    })
+    artifacts=@(Get-ChildItem -LiteralPath $OutputDirectory -File -Filter '*.json'|Where-Object Name -ne 'validation-summary.json'|Sort-Object Name|ForEach-Object {
+        @{file=$_.Name;sha256=(Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash}
+    })
+    packageSha256=(Get-FileHash -LiteralPath (Join-Path $OutputDirectory 'mod/BeatInsight-1.40.8.zip') -Algorithm SHA256).Hash
+    scope='Completed bounded menu/native/package checks only; artifact fingerprints include inputs and expected rejection reports. No full-library run, independent map correctness, VR or live lifecycle verification.'
+}
+ConvertTo-Json -InputObject $summary -Depth 6|Set-Content -LiteralPath (Join-Path $OutputDirectory 'validation-summary.json') -Encoding utf8NoBOM
 Write-Host "Menu validation complete: $OutputDirectory"
 Write-Host 'No game process was started; no user history was read or written.'
 

@@ -8,8 +8,10 @@ namespace BeatInsight.Compare;
 // Nominal note stream only. This does not validate combined physical geometry.
 static class CombinedDensityChecks
 {
-    internal static object Run(Func<JObject,float,BeatmapData> load,string? inventory=null)
+    internal static object Run(string gameRoot,Func<JObject,float,BeatmapData> load,string? inventory=null)
     {
+        bool updatedRows=Comparison.HashFile(Path.Combine(gameRoot,"Plugins/NoodleExtensions.dll"))=="27AEA38F44F70D3E0EC4A1893E958BCC2FE3F5E4C6247FE780B331CB4C1F8B89";
+        int coordinateRoleDifferences=0;
         int arcHeadTailSamples=0;int cases=1,failed=NoodleRowBridge.CombinedReverseOrderError==null?1:0;var results=new List<object>();
         results.Add(new{name="reverse-transpiler-order-control",pass=NoodleRowBridge.CombinedReverseOrderError!=null});
         bool GraphMatches(LoadedMap own,float[] times)=>CompatibleAnalysis.Analyze(own.Input,reproduceKnownDefects:false,features:AnalysisFeatures.Density).Segments
@@ -28,8 +30,17 @@ static class CombinedDensityChecks
             arcHeadTailSamples+=notes.Count(n=>(int)n.scoringType==6);
             var prepared=own.Input.Notes.Where(n=>!n.IsFake).ToArray();
             bool nominal=own.Features.Contains("noodle-nominal-notes");
+            bool CompatibleRole(NoteData a,MapNote b)
+            {
+                if((int)a.scoringType==b.ScoringType)return true;
+                // These observed coordinate-reclassification pairs do not change
+                // corrected metrics. Legacy indices remain outside this scope.
+                bool known=updatedRows&&((int)a.scoringType==1&&(b.ScoringType==2||b.ScoringType==6)||(int)a.scoringType==3&&b.ScoringType==6);
+                if(known)coordinateRoleDifferences++;
+                return known;
+            }
             bool input=notes.Length==prepared.Length&&notes.Zip(prepared,(a,b)=>Math.Abs(a.time-b.Time)<.0001f&&(int)a.colorType==b.Color&&(int)a.cutDirection==b.Direction
-                &&(nominal?!b.CutDirectionAngleOffset.HasValue:a.lineIndex==b.X&&(int)a.noteLineLayer==b.Y&&(int)a.scoringType==b.ScoringType
+                &&(nominal?!b.CutDirectionAngleOffset.HasValue:a.lineIndex==b.X&&(int)a.noteLineLayer==b.Y&&CompatibleRole(a,b)
                 &&b.CutDirectionAngleOffset.HasValue&&Math.Abs(a.cutDirectionAngleOffset-b.CutDirectionAngleOffset.Value)<.0001f)).All(x=>x);
             lastNoteDifferences=input?null:new{native=notes.Select(n=>new{n.time,n.lineIndex,layer=(int)n.noteLineLayer,color=(int)n.colorType,direction=(int)n.cutDirection,scoring=(int)n.scoringType,offset=n.cutDirectionAngleOffset}).ToArray(),
                 own=prepared.Select(n=>new{n.Time,n.X,n.Y,n.Color,n.Direction,n.ScoringType,n.CutDirectionAngleOffset,n.NoodleX,n.NoodleY}).ToArray()};
@@ -110,7 +121,7 @@ static class CombinedDensityChecks
                 if(coordinates&&!fake&&topology is "plain" or "same-color" or "duplicate")
                 {
                     preservedRawHeadRole=(int)OracleBridge.GetItems(native).OfType<NoteData>().Single(n=>n.lineIndex==0&&(int)n.noteLineLayer==0).scoringType==2;
-                    pass&=preservedRawHeadRole.Value;
+                    pass&=updatedRows?!preservedRawHeadRole.Value:preservedRawHeadRole.Value;
                 }
                 cases++;if(!pass)failed++;results.Add(new{name="canonical-note-input",first,coordinates,fake,reverse,topology,preservedRawHeadRole,pass,differences=lastNoteDifferences});
             }
@@ -198,6 +209,6 @@ static class CombinedDensityChecks
             }
         }
         finally{NoodleRowBridge.CombinedMapping=false;}
-        return new{cases,failed,arcHeadTailSamples,reverseOrderRejected=NoodleRowBridge.CombinedReverseOrderError!=null,reverseOrderError=NoodleRowBridge.CombinedReverseOrderError,scope="Mapping-first transpilers, both postfix orders; reverse transpiler order is a rejection control; nominal density and canonical note input only; no combined wall geometry",results};
+        return new{cases,failed,updatedRows,coordinateRoleDifferences,arcHeadTailSamples,reverseOrderRejected=NoodleRowBridge.CombinedReverseOrderError!=null,reverseOrderError=NoodleRowBridge.CombinedReverseOrderError,scope="Mapping-first transpilers, both postfix orders; reverse transpiler order is a rejection control; nominal density and canonical note input only. Verified updated coordinate role pairs are recorded separately; exact time/color/direction/angle and corrected bins/graph required. No Legacy indices, combined wall geometry or physical role claim",results};
     }
 }

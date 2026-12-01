@@ -25,22 +25,27 @@ public sealed class SelectedMapRequest
     public JumpSettingsSnapshot? JumpSettings {get;}
     public bool PreserveExtendedWallLayers {get;}
     public MapDocuments? Documents {get;}
+    public LegacyV2TimingPolicy TimingPolicy {get;}
     public SelectedMapRequest(string levelId,string characteristic,string difficulty,int difficultyRank,string beatmapFile,
-        string? legacyHistoryFile=null,string? ownHistoryFile=null,string? unavailableReason=null,AnalysisFeatures features=AnalysisFeatures.All,JumpSettingsSnapshot? jumpSettings=null,bool preserveExtendedWallLayers=false,MapDocuments? documents=null)
+        string? legacyHistoryFile=null,string? ownHistoryFile=null,string? unavailableReason=null,AnalysisFeatures features=AnalysisFeatures.All,JumpSettingsSnapshot? jumpSettings=null,bool preserveExtendedWallLayers=false,MapDocuments? documents=null,LegacyV2TimingPolicy timingPolicy=LegacyV2TimingPolicy.NativeDefault)
     {
+        if(timingPolicy is not (LegacyV2TimingPolicy.NativeDefault or LegacyV2TimingPolicy.CustomSaveData))throw new ArgumentOutOfRangeException(nameof(timingPolicy));
+        TimingPolicy=timingPolicy;
         LevelId=levelId;Characteristic=characteristic;Difficulty=difficulty;DifficultyRank=difficultyRank;BeatmapFile=beatmapFile;
         LegacyHistoryFile=legacyHistoryFile;OwnHistoryFile=ownHistoryFile;UnavailableReason=unavailableReason;
         Documents=documents;
         PreserveExtendedWallLayers=(features&AnalysisFeatures.Squats)!=0&&preserveExtendedWallLayers;
         Features=features;JumpSettings=(features&AnalysisFeatures.Squats)!=0?jumpSettings:null;
     }
-    public static string SelectionIdentity(string levelId,int rank,string characteristic,AnalysisFeatures features,JumpSettingsSnapshot? jumpSettings,bool preserveExtendedWallLayers=false)
+    public static string SelectionIdentity(string levelId,int rank,string characteristic,AnalysisFeatures features,JumpSettingsSnapshot? jumpSettings,bool preserveExtendedWallLayers=false,LegacyV2TimingPolicy timingPolicy=LegacyV2TimingPolicy.NativeDefault)
         =>PlayHistory.Key(levelId,rank,characteristic)+"|"+(int)features+
-            ((features&AnalysisFeatures.Squats)!=0?"|jump:"+(jumpSettings?.CacheIdentity??"unknown")+(preserveExtendedWallLayers?"|extended-wall-layers":""):"");
+            ((features&AnalysisFeatures.Squats)!=0?"|jump:"+(jumpSettings?.CacheIdentity??"unknown")+(preserveExtendedWallLayers?"|extended-wall-layers":""):"")
+            +(timingPolicy==LegacyV2TimingPolicy.NativeDefault?"":"|timing:"+timingPolicy);
 }
 
 public sealed class SelectedMapAnalysis
 {
+    public LegacyV2TimingPolicy TimingPolicy {get;set;}
     public JumpSettingsSnapshot? JumpSettings {get;set;}
     public AnalysisFeatures Features {get;set;}=AnalysisFeatures.All;
     public string MapKey {get;set;}="";
@@ -84,11 +89,12 @@ public static class SelectedMapAnalyzer
         var features=request.Features;
         bool Has(AnalysisFeatures feature)=>(features&feature)!=0;
         string key=PlayHistory.Key(request.LevelId,request.DifficultyRank,request.Characteristic);
-        if(features==AnalysisFeatures.None)return new SelectedMapAnalysis {MapKey=key,Features=features};
+        if(features==AnalysisFeatures.None)return new SelectedMapAnalysis {MapKey=key,Features=features,TimingPolicy=request.TimingPolicy};
         var selected=request.Documents==null?LocalMap.CaseFromFile(request.BeatmapFile,request.Characteristic,request.Difficulty):null;
+        Func<AnalysisFeatures,bool,LoadedMap>? fileSource=null;
         LoadedMap ReadMap(AnalysisFeatures requested,bool includeSwingWindowWalls=true)=>request.Documents==null
-            ?LocalMap.Load(selected!,requested,includeSwingWindowWalls,request.JumpSettings)
-            :LocalMap.LoadDocuments(request.Documents,request.Characteristic,request.Difficulty,requested,includeSwingWindowWalls,request.JumpSettings);
+            ?(fileSource??=LocalMap.CaptureFileSourceWithContext(selected!,request.JumpSettings,token,request.TimingPolicy))(requested,includeSwingWindowWalls)
+            :LocalMap.LoadDocumentsWithContext(request.Documents,request.Characteristic,request.Difficulty,requested,includeSwingWindowWalls,request.JumpSettings,token,request.TimingPolicy);
         LoadedMap map;string? wallFailure=null,noteFailure=null,densityFailure=null;
         try{map=ReadMap(features);}
         catch(NotSupportedException e) when(!Has(AnalysisFeatures.Reference))
@@ -99,6 +105,9 @@ public static class SelectedMapAnalyzer
             // A second validated load still rejects unsupported note/player data.
             try
             {
+                // A typed note-context refusal survives removal of walls.
+                // Keep the separate wall/density paths, without reparsing notes.
+                if(e is NoteContextUnavailableException)throw;
                 map=ReadMap(features&~AnalysisFeatures.Squats,includeSwingWindowWalls:false);
                 if(Has(AnalysisFeatures.Squats))wallFailure=e.Message;
             }
@@ -124,10 +133,12 @@ public static class SelectedMapAnalyzer
         var own=!Has(AnalysisFeatures.OwnDeaths)||request.OwnHistoryFile==null?new DeathHistoryReadResult {Status="not-requested"}:DeathHistoryStore.Read(request.OwnHistoryFile);
         token.ThrowIfCancellationRequested();
         var compatible=Has(AnalysisFeatures.Reference)?CompatibleAnalysis.Analyze(map.Input,history:records):new AnalysisResult();
+        token.ThrowIfCancellationRequested();
         // Legacy positions must stay on the compatible sequence. The UI gets
         // explicit DeathMarkers, never legacy indices projected onto corrected notes.
         var corrected=noteFailure==null&&(features&(AnalysisFeatures.Average|AnalysisFeatures.Peak|AnalysisFeatures.Median|AnalysisFeatures.FirstNotes|AnalysisFeatures.Density))!=0
             ?CompatibleAnalysis.Analyze(map.Input,reproduceKnownDefects:false,features:features&~AnalysisFeatures.ImportedDeaths):new AnalysisResult();
+        token.ThrowIfCancellationRequested();
         bool independentDensity=false;
         if(noteFailure!=null&&Has(AnalysisFeatures.Density))
         {
@@ -140,17 +151,20 @@ public static class SelectedMapAnalyzer
             catch(NotSupportedException e){densityFailure=e.Message;}
         }
         string hash="";
+        token.ThrowIfCancellationRequested();
         if(Has(AnalysisFeatures.OwnDeaths))
         {
             hash=BeatmapFingerprint.Compute(map.Json);
         }
+        token.ThrowIfCancellationRequested();
         var markers=(Has(AnalysisFeatures.ImportedDeaths)&&records.Count>0?DeathHistory.LegacyMarkers(records,map.Input):Array.Empty<DeathMarker>())
             .Concat(Has(AnalysisFeatures.OwnDeaths)?DeathHistory.OwnMarkers(own.Records,key,map.Input.Duration,hash):Array.Empty<DeathMarker>()).ToArray();
         int? squats=null;string? squatError=wallFailure;
-        if(Has(AnalysisFeatures.Squats)&&wallFailure==null)try {squats=WallAlertAdapter.Count(map.SquatJson??map.Json,map.Bpm,map.MappingExtensions,map.NoodleExtensions,request.PreserveExtendedWallLayers);}catch(Exception e){squatError=e.Message;}
+        token.ThrowIfCancellationRequested();
+        if(Has(AnalysisFeatures.Squats)&&wallFailure==null)try {squats=WallAlertAdapter.CountCancelable(map.SquatJson??map.Json,map.Bpm,token,map.MappingExtensions,map.NoodleExtensions,request.PreserveExtendedWallLayers);}catch(Exception e)when(e is not OperationCanceledException){squatError=e.Message;}
         if(noteFailure!=null&&!squats.HasValue&&!independentDensity)throw new NotSupportedException("Note analysis unavailable: "+noteFailure+"; squat analysis unavailable: "+squatError+"; density unavailable: "+densityFailure);
         token.ThrowIfCancellationRequested();
-        return new SelectedMapAnalysis {JumpSettings=request.JumpSettings,Features=features,MapKey=key,BeatmapSha256=hash,MapVersion=map.Version,Duration=map.Input.Duration,
+        return new SelectedMapAnalysis {TimingPolicy=request.TimingPolicy,JumpSettings=request.JumpSettings,Features=features,MapKey=key,BeatmapSha256=hash,MapVersion=map.Version,Duration=map.Input.Duration,
             Compatible=compatible,Corrected=corrected,MedianLeft=Has(AnalysisFeatures.Median)?WindowStatistics.ActiveWindowMedian(corrected.LeftBins):0,
             MedianRight=Has(AnalysisFeatures.Median)?WindowStatistics.ActiveWindowMedian(corrected.RightBins):0,HasLeftNote=Has(AnalysisFeatures.FirstNotes)&&map.Input.Notes.Any(n=>n.Color==0&&!n.IsFake),
             HasRightNote=Has(AnalysisFeatures.FirstNotes)&&map.Input.Notes.Any(n=>n.Color==1&&!n.IsFake),FirstLeftNote=Has(AnalysisFeatures.FirstNotes)?map.Input.Notes.FirstOrDefault(n=>n.Color==0&&!n.IsFake):null,FirstRightNote=Has(AnalysisFeatures.FirstNotes)?map.Input.Notes.FirstOrDefault(n=>n.Color==1&&!n.IsFake):null,

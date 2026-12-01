@@ -1,0 +1,15 @@
+{
+  "scope": "Ten largest available ready/partial contexts from distinct map folders in the fixed coverage snapshot; menu analysis only, no history or game launch.",
+  "cases": [
+    { "source": "extra009.result.json", "name": "Superluminal", "characteristic": "Standard", "difficulty": "ExpertPlus" },
+    { "source": "fixed082.result.json", "name": "Sacred Play Secret Place", "characteristic": "Standard", "difficulty": "ExpertPlus" },
+    { "source": "fixed113.result.json", "name": "Take me hand", "characteristic": "Lawless", "difficulty": "Expert" },
+    { "source": "fixed076.result.json", "name": "GODS", "characteristic": "Lawless", "difficulty": "Hard" },
+    { "source": "extra002.result.json", "name": "Death By Glamour", "characteristic": "Standard", "difficulty": "ExpertPlus" },
+    { "source": "extra016.result.json", "name": "Yellow", "characteristic": "Lawless", "difficulty": "ExpertPlus" },
+    { "source": "fixed008.result.json", "name": "mikuri", "characteristic": "Standard", "difficulty": "ExpertPlus" },
+    { "source": "fixed000.result.json", "name": "Moonlight", "characteristic": "Standard", "difficulty": "ExpertPlus" },
+    { "source": "fixed022.result.json", "name": "Hank's Back", "characteristic": "Standard", "difficulty": "ExpertPlus" },
+    { "source": "fixed060.result.json", "name": "Raincoat", "characteristic": "Standard", "difficulty": "ExpertPlus" }
+  ]
+}

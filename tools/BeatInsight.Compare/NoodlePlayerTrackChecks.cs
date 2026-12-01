@@ -18,7 +18,9 @@ static class NoodlePlayerTrackChecks
         foreach(var pin in new[]{("NoodleExtensions","FE50124E33631EED7ECB78EA1A19BB7EA64CC12974B0298DAD991672C2ABDA95"),
             ("Heck","9E5163F09E122713543FB69F89799D1121FB712820E6B4350F7A30C5D790793C"),
             ("CustomJSONData","4F9F8EFD8012159D8995B6D936E3C21B6AA6A35E319686FA3E9B04C2B6331F7C")})
-            if(Comparison.HashFile(Path.Combine(gameRoot,"Plugins",pin.Item1+".dll"))!=pin.Item2)throw new InvalidDataException("Reinspect changed player track consumer");
+            if(Comparison.HashFile(Path.Combine(gameRoot,"Plugins",pin.Item1+".dll")) is var hash&&hash!=pin.Item2&&
+                !(pin.Item1=="NoodleExtensions"&&hash=="27AEA38F44F70D3E0EC4A1893E958BCC2FE3F5E4C6247FE780B331CB4C1F8B89")&&
+                !(pin.Item1=="Heck"&&hash=="B34D376D364D0F94ED4B53147C9DEDE1E4A9FE77880EA76B2EB0BA72B2A91DE4"))throw new InvalidDataException("Reinspect changed player track consumer");
         const BindingFlags flags=BindingFlags.Instance|BindingFlags.Public|BindingFlags.NonPublic;
         using var module=ModuleDefinition.ReadModule(Path.Combine(gameRoot,"Plugins/Heck.dll"));
         var update=module.Types.Single(t=>t.Name=="TransformController").Methods.Single(m=>m.Name=="UpdatePos");
@@ -112,8 +114,24 @@ static class NoodlePlayerTrackChecks
         }
         var lifecycle=Newtonsoft.Json.Linq.JObject.FromObject(NoodlePlayerLifecycleChecks.Run(gameRoot));
         cases+=(int)lifecycle["cases"]!;failed+=(int)lifecycle["failed"]!;
-        return new{schemaVersion=1,cases,updateCases,parseCases,offsetCases,failed,failures,consumedProperties=consumed,playerConsumedProperties=playerKeys,lifecycle,
+        var parentContracts=Newtonsoft.Json.Linq.JObject.FromObject(NoodleParentContractChecks.Run(gameRoot));
+        cases+=(int)parentContracts["cases"]!;failed+=(int)parentContracts["failed"]!;
+        var parentBindings=Newtonsoft.Json.Linq.JObject.FromObject(NoodleParentBindingChecks.Run());
+        cases+=(int)parentBindings["cases"]!;failed+=(int)parentBindings["failed"]!;
+        var parentTransforms=Newtonsoft.Json.Linq.JObject.FromObject(NoodleParentTransformChecks.Run());
+        cases+=(int)parentTransforms["cases"]!;failed+=(int)parentTransforms["failed"]!;
+        var noteManager=Newtonsoft.Json.Linq.JObject.FromObject(NoodleNoteManagerChecks.Run(gameRoot));
+        cases+=(int)noteManager["cases"]!;failed+=(int)noteManager["failed"]!;
+        var trackDespawn=Newtonsoft.Json.Linq.JObject.FromObject(HeckTrackDespawnChecks.Run(gameRoot));
+        cases+=(int)trackDespawn["cases"]!;failed+=(int)trackDespawn["failed"]!;
+        var trackerWiring=Newtonsoft.Json.Linq.JObject.FromObject(HeckTrackerWiringChecks.Run(gameRoot));
+        cases+=(int)trackerWiring["cases"]!;failed+=(int)trackerWiring["failed"]!;
+        var v2PlayerUpdate=Newtonsoft.Json.Linq.JObject.FromObject(NoodleV2PlayerUpdateChecks.Run(gameRoot));
+        cases+=(int)v2PlayerUpdate["cases"]!;failed+=(int)v2PlayerUpdate["failed"]!;
+        var v2ParentPose=Newtonsoft.Json.Linq.JObject.FromObject(NoodleV2ParentPoseChecks.Run(gameRoot));
+        cases+=(int)v2ParentPose["cases"]!;failed+=(int)v2ParentPose["failed"]!;
+        return new{schemaVersion=1,cases,updateCases,parseCases,offsetCases,failed,failures,consumedProperties=consumed,playerConsumedProperties=playerKeys,lifecycle,parentContracts,parentBindings,parentTransforms,noteManager,trackDespawn,trackerWiring,v2PlayerUpdate,v2ParentPose,
             gameStarted=false,menuAdmissionChanged=false,
-            scope="actual v3 TransformController.UpdatePos on uninitialized managed receiver with only unconsumed track properties, no transform callbacks; separate pinned PlayerTrack.Update offset expression with actual mirror/vector operations and identity world rotation; actual v2/v3 player event constructors and case-sensitive target lookup; lifecycle report covers enable gate, target routing and hierarchy model; component creation, native parenting, manager initialization, AssignTrack/Start, pause and multiplayer lifecycle not executed; no new menu admission"};
+            scope="original unconsumed-property/offset/parser checks plus lifecycle, parentContracts, parentBindings, parentTransforms and noteManager evidence with per-section host boundaries; installed ParentObject binding, PlayerTrack.AssignTrack, controller factory/arithmetic and managed despawn handlers execute with explicit Unity/DI/pool endpoint substitutions; Unity hierarchy/world pose, full manager initialization, Start, pause and multiplayer frame lifecycle not executed; no new menu admission"};
     }
 }

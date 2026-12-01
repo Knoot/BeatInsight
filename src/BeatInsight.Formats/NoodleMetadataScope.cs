@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using Newtonsoft.Json.Linq;
 
 namespace BeatInsight.Formats;
@@ -28,7 +29,7 @@ internal static class NoodleMetadataScope
     }
     // Only double-wrapped metadata of actual gameplay objects is opaque.
     // Root customData and fake collection objects remain active scopes.
-    internal static IEnumerable<JProperty> ActiveProperties(JObject root,int major)
+    internal static IEnumerable<JProperty> ActiveProperties(JObject root,int major,CancellationToken token=default)
     {
         string key=Key(major);
         bool Opaque(JProperty property)
@@ -42,15 +43,28 @@ internal static class NoodleMetadataScope
             return major==3&&ReferenceEquals(collection.Parent,root[key])&&
                 (collection.Name=="fakeColorNotes"||collection.Name=="fakeBombNotes"||collection.Name=="fakeObstacles"||collection.Name=="fakeBurstSliders");
         }
-        IEnumerable<JProperty> Walk(JToken token)
+        IEnumerable<JProperty> Walk()
         {
-            if(token is JProperty property)
+            // Follow the existing JSON links instead of creating recursive
+            // iterators for every scalar, array item and metadata property.
+            // Keep opaque wrapper properties visible, but skip their contents.
+            JToken? current=root;int visited=0;
+            while(current!=null)
             {
-                yield return property;
-                if(Opaque(property))yield break;
+                if((visited++&255)==0)token.ThrowIfCancellationRequested();
+                bool opaque=false;
+                if(current is JProperty property)
+                {
+                    yield return property;
+                    opaque=Opaque(property);
+                }
+                if(!opaque&&current is JContainer container&&container.First!=null)
+                {current=container.First;continue;}
+                while(!ReferenceEquals(current,root)&&current.Next==null)current=current.Parent!;
+                if(ReferenceEquals(current,root))yield break;
+                current=current.Next;
             }
-            foreach(var child in token.Children())foreach(var found in Walk(child))yield return found;
         }
-        return Walk(root);
+        return Walk();
     }
 }

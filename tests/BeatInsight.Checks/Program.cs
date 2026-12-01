@@ -3,6 +3,71 @@ using BeatInsight.Formats;
 using BeatInsight.WallAlert;
 using Newtonsoft.Json.Linq;
 
+if(args.Length==5&&args[0]=="--measure-local-stages")
+{
+    LocalStageMeasurements.Run(args[1],args[2],args[3],args[4]);
+    return;
+}
+
+if(args.Length==1&&args[0]=="--measure-track-scope")
+{
+    TrackScopeMeasurements.Run();
+    return;
+}
+
+if(args.Length==5&&args[0]=="--measure-local-resources")
+{
+    LocalResourceMeasurements.Run(args[1],args[2],args[3],args[4]);
+    return;
+}
+if(args.Length==6&&args[0]=="--measure-local-late-cancellation")
+{
+    LocalResourceMeasurements.Run(args[1],args[2],args[3],args[4],args[5]);
+    return;
+}
+
+if(args.Length==1&&args[0]=="--measure-fallback-cancellation")
+{
+    FallbackCancellationMeasurements.Run();
+    return;
+}
+
+if(args.Length==1&&args[0]=="--measure-fallback-stages")
+{
+    FallbackStageMeasurements.Run();
+    return;
+}
+
+if(args.Length==1&&args[0]=="--measure-analysis-resources")
+{
+    AnalysisResourceMeasurements.Run();
+    return;
+}
+
+if(args.Length==1&&args[0] is ("--measure-scale-guard" or "--measure-rotation-guard"))
+{
+    ScaleGuardMeasurements.Run(args[0]=="--measure-rotation-guard");
+    return;
+}
+
+if(args.Length==1&&args[0]=="--measure-json-preparation")
+{
+    JsonPreparationMeasurements.Run();
+    return;
+}
+
+if(args.Length==1&&args[0]=="--measure-menu-fallbacks")
+{
+    MenuFallbackMeasurements.Run();
+    return;
+}
+
+if(args.Length==1&&args[0] is ("--measure-preparation" or "--measure-cancelable-preparation" or "--measure-arc-definitions"))
+{
+    PreparationMeasurements.Run(args[0]=="--measure-cancelable-preparation",args[0]=="--measure-arc-definitions");
+    return;
+}
+
 int checks = 0;
 void Equal(double actual, double expected)
 {
@@ -59,7 +124,8 @@ Equal(own[0].NormalizedPosition!.Value,.25);
 Equal(own[0].SongTimeSeconds!.Value,25); // Never divide song position by speed a second time.
 var stale=DeathHistory.OwnMarkers([new(){MapKey=death.MapKey,BeatmapSha256="old",SongTimeSeconds=10}],death.MapKey,100,"new");
 Check(stale[0].PositionStatus=="beatmap-changed"&&stale[0].SongTimeSeconds==null,"Changed beatmap is flagged");
-string scratch=BeatInsight.Tooling.LocalArtifacts.PathFor("history-checks",Guid.NewGuid().ToString("N"));
+using var scratchDirectory=BeatInsight.Tooling.LocalArtifacts.CreateScratch("history-checks");
+string scratch=scratchDirectory.Path;
 Directory.CreateDirectory(scratch);
 string file=Path.Combine(scratch,DeathHistoryStore.FileName),legacyFile=Path.Combine(scratch,"SongPlayData.json");
 File.WriteAllText(legacyFile,"{\"legacy\":[]}");string before=File.ReadAllText(legacyFile);
@@ -187,8 +253,9 @@ bool durationRejected=false;try{LocalMap.LoadDocuments(missingDurationDocs,"Stan
 Check(durationRejected,"A visible document timeline requires a declared duration, without disk fallback");
 Equal(legacyBpm.Input.Notes[0].Time,30);
 var chainArc=LoadSynthetic(JObject.Parse("""{"version":"3.3.0","colorNotes":[{"b":4,"x":1,"y":0,"c":0,"d":1}],"sliders":[{"b":0,"x":3,"y":0,"c":0,"tb":4,"tx":3,"ty":0},{"b":4,"x":1,"y":0,"c":0,"tb":8,"tx":2,"ty":0}],"burstSliders":[{"b":4,"x":1,"y":0,"c":0,"d":1,"tb":4.5,"tx":1,"ty":1,"sc":4,"s":1}]}"""));
-Equal(chainArc.Input.Notes.Length,2); // Later arc head annotation preserves both raw head and synthetic chain head.
-Check(chainArc.Input.Notes.Any(n=>n.SliceCount==4)&&chainArc.Input.Notes.Any(n=>n.ScoringType==2),"Preserve chain/arc multiplicity");
+bool modernRows=LocalMap.GameVersion=="1.44.1";
+Equal(chainArc.Input.Notes.Length,modernRows?1:2);
+Check(chainArc.Input.Notes.Any(n=>n.SliceCount==4)&&(modernRows||chainArc.Input.Notes.Any(n=>n.ScoringType==2)),"Use the selected game's chain/arc multiplicity");
 var bombArc=LoadSynthetic(JObject.Parse("""{"version":"3.3.0","colorNotes":[],"bombNotes":[{"b":4,"x":1,"y":0}],"sliders":[{"b":0,"x":3,"y":0,"c":0,"tb":4,"tx":1,"ty":0}]}"""));
 Equal(bombArc.Input.Notes.Length,1);
 Check(bombArc.Input.Notes[0].Color==-1&&bombArc.Input.Notes[0].ScoringType==3,"Reproduce original arc annotation on bombs");
@@ -204,7 +271,7 @@ Equal(CompatibleAnalysis.Analyze(zeroWall.Input).LeftBins.Length,2);
 var unsortedTies=LoadSynthetic(JObject.Parse("""{"version":"3.3.0","colorNotes":[{"b":4,"x":0,"c":0,"d":8},{"b":6,"x":3,"c":0,"d":1},{"b":4,"x":1,"c":0,"d":2}]}"""));
 Check(unsortedTies.Input.Notes[0].X==1&&unsortedTies.Input.Notes[1].X==0,"Backward insertion precedes existing equal-time notes");
 var v4ChainArc=LoadSynthetic(JObject.Parse("""{"version":"4.1.0","colorNotes":[{"b":4,"i":0}],"colorNotesData":[{"x":1,"y":0,"c":0,"d":1},{"x":2,"y":0,"c":0,"d":1}],"arcs":[{"hb":4,"tb":8,"hi":0,"ti":1,"ai":0}],"arcsData":[{}],"chains":[{"hb":4,"tb":4.5,"i":0,"ci":0}],"chainsData":[{"tx":1,"ty":1,"c":4}]}"""),JObject.Parse("""{"songFrequency":44100,"bpmData":[{"si":0,"ei":4410000,"sb":0,"eb":200}]}"""));
-Check(v4ChainArc.Input.Notes.Length==2&&v4ChainArc.Input.Notes[0].ScoringType==2,"v4 chains precede arcs during row annotation");
+Check(v4ChainArc.Input.Notes.Length==(modernRows?1:2)&&v4ChainArc.Input.Notes[0].ScoringType==(modernRows?1:2),"v4 chain/arc roles use the selected game policy");
 var captureModifiers=new HistoryModifiers {NoBombs=true,SpeedPreset="faster",SpeedMultiplier=1.2,Additional=new(){{"noFailOn0Energy","false"}}};
 var attempt=new DeathAttempt("attempt___3___Standard",captureModifiers,false);
 captureModifiers.NoBombs=false;captureModifiers.Additional["noFailOn0Energy"]="true";
@@ -1274,6 +1341,21 @@ foreach(var bareWallSpec in new[]{(-1,4,1),(4,1,0),(-1,1,0),(1000,1,0)})
     Check(bareWallLoaded.Json==bareWallMap.ToString(),"Bare extended wall preserves source JSON/hash");
 }
 var bareLegacyWall=JObject.Parse("""{"_version":"2.6.0","_notes":[],"_obstacles":[{"_time":2,"_duration":2,"_lineIndex":-1,"_width":4,"_type":1}]}""");
+foreach(int major in new[]{2,3})foreach(int lane in new[]{-1,1,4})foreach(string axis in major==2?new[]{"width"}:new[]{"width","height"})
+{
+    bool old=major==2;
+    var root=old?JObject.Parse("""{"_version":"2.6.0","_notes":[],"_obstacles":[{"_time":2,"_duration":1,"_lineIndex":1,"_type":1,"_width":2}]}"""):
+        JObject.Parse("""{"version":"3.3.0","colorNotes":[],"obstacles":[{"b":2,"d":1,"x":1,"y":2,"w":2,"h":3}]}""");
+    var wall=root[old?"_obstacles":"obstacles"]![0]!;wall[old?"_lineIndex":"x"]=lane;wall[old?"_width":axis=="width"?"w":"h"]=-2;
+    bool rejected=false;try{LoadSynthetic(root,features:AnalysisFeatures.Squats,requiredExtensions:noodleCapability);}catch(NotSupportedException e){rejected=e.Message=="Negative Noodle wall dimensions are not supported";}
+    Check(rejected,"Negative bare wall dimensions are rejected consistently inside and outside the grid");
+    wall[old?"_customData":"customData"]=new JObject{[old?"_fake":"NE_fake"]=true};
+    var fake=LoadSynthetic(root,features:AnalysisFeatures.Squats,requiredExtensions:noodleCapability);
+    Check(WallAlertAdapter.Count(fake.SquatJson!,120,false,true)==0,"Fake signed walls remain excluded without a physical size interpretation");
+    wall[old?"_customData":"customData"]=new JObject{[old?"_position":"coordinates"]=new JArray(-1,2),[old?"_scale":"size"]=new JArray(2,3)};
+    var replaced=LoadSynthetic(root,features:AnalysisFeatures.Squats,requiredExtensions:noodleCapability);
+    Check(WallAlertAdapter.Count(replaced.SquatJson!,120,false,true)==1,"Validated positive custom dimensions replace signed base dimensions");
+}
 Check(WallAlertAdapter.Count(LoadSynthetic(bareLegacyWall,requiredExtensions:noodleCapability).SquatJson!,120,false,true)==1,"Bare legacy lane outside the grid can still cover the crouch zone");
 foreach(string unsupportedBare in new[]{"negative-width","negative-height","fractional-lane","fractional-width","extended-layer","range"})
 {
@@ -1581,18 +1663,101 @@ foreach(int major in new[]{2,3})foreach(string kind in new[]{"note","bomb","wall
     }
 }
 var entryPoints=JArray.Parse("[[0,0.8,0,0],[0,0,0,0.4]]");
+{
+    var source=JObject.Parse("""{"version":"3.3.0","colorNotes":[{"b":2,"x":0,"y":0,"c":0,"d":1,"customData":{"track":"notes"}},{"b":4,"x":1,"y":1,"c":1,"d":8}],"sliders":[{"b":2,"c":0,"x":0,"y":0,"d":1,"tb":4,"tx":1,"ty":1,"tc":8}],"customData":{"environment":[{"id":"fixture","lookupMethod":"Exact","track":"scene"}],"customEvents":[{"b":0,"t":"AnimateTrack","d":{"track":"notes","localRotation":[[0,0,0,0],[960,0,0,1]],"color":[[1,0,0,1,1,"easeStep"],[0,0,1,1,0]],"repeat":2}},{"b":1,"t":"AnimateTrack","d":{}},{"b":0,"t":"AssignPathAnimation","d":{"track":"notes","offsetPosition":[[0,0,0,-0.99],[0,0,0,1]]}}]}}""");
+    const AnalysisFeatures nominalFeatures=AnalysisFeatures.Average|AnalysisFeatures.Peak|AnalysisFeatures.Median|AnalysisFeatures.FirstNotes|AnalysisFeatures.Density;
+    var plain=(JObject)source.DeepClone();plain.Remove("customData");((JObject)plain["colorNotes"]![0]!).Remove("customData");
+    var baseline=LoadSynthetic(plain,features:nominalFeatures,requiredExtensions:noodleCapability);
+    foreach(bool arrays in new[]{false,true})foreach(bool constant in new[]{false,true})foreach(int repeat in new[]{0,2})
+    {
+        var root=(JObject)source.DeepClone();var data=root["customData"]!["customEvents"]![0]!["d"]!;
+        if(arrays){root["colorNotes"]![0]!["customData"]!["track"]=new JArray("notes","other");data["track"]=new JArray("notes","other");}
+        if(constant)data["localRotation"]=new JArray(90,30,45);
+        data["repeat"]=repeat;
+        var actual=LoadSynthetic(root,features:nominalFeatures,requiredExtensions:noodleCapability);
+        var a=CompatibleAnalysis.Analyze(actual.Input,reproduceKnownDefects:false);var b=CompatibleAnalysis.Analyze(baseline.Input,reproduceKnownDefects:false);
+        Check(a.LeftBins.SequenceEqual(b.LeftBins)&&a.RightBins.SequenceEqual(b.RightBins)&&a.Segments.SequenceEqual(b.Segments),"Isolated track rotation preserves nominal bins/graph, including linked notes");
+        Check(actual.Json==root.ToString()&&actual.HasNoodleGeometry&&actual.Input.Notes.All(n=>n.CutDirectionAngleOffset==null),"Track rotation retains source and never invents physical tilt");
+    }
+    foreach(string invalid in new[]{"environment","parent","bomb","wall","position","scale","unknown-rotation","unknown-event","player","nonempty-missing-target","null-target","duplicate-color","unknown-color","reference","primitive-event","null-event","primitive-event-data","primitive-root-data"})
+    {
+        var root=(JObject)source.DeepClone();var events=(JArray)root["customData"]!["customEvents"]!;var data=events[0]!["d"]!;
+        if(invalid=="environment")root["customData"]!["environment"]![0]!["track"]="notes";
+        if(invalid=="parent")events.Add(JObject.Parse("""{"b":0,"t":"AssignTrackParent","d":{"parentTrack":"parent","childrenTracks":["notes"]}}"""));
+        if(invalid=="bomb")root["bombNotes"]=JArray.Parse("""[{"b":2,"x":0,"y":0,"customData":{"track":"notes"}}]""");
+        if(invalid=="wall")root["obstacles"]=JArray.Parse("""[{"b":2,"x":1,"y":2,"w":2,"h":3,"d":1,"customData":{"track":"notes"}}]""");
+        if(invalid=="position")data["offsetPosition"]=new JArray(1,0,0);
+        if(invalid=="scale")data["scale"]=new JArray(.5,.5,.5);
+        if(invalid=="unknown-rotation")((JArray)data["localRotation"]![1]!).Add("splineCatmullRom");
+        if(invalid=="unknown-event")events.Add(JObject.Parse("""{"b":0,"t":"Unknown","d":{}}"""));
+        if(invalid=="player")events.Add(JObject.Parse("""{"b":0,"t":"AssignPlayerToTrack","d":{"track":"player"}}"""));
+        if(invalid=="nonempty-missing-target")events[1]!["d"]!["duration"]=1;
+        if(invalid=="null-target")events[1]!["d"]!["track"]=JValue.CreateNull();
+        if(invalid=="duplicate-color")data["color"]![1]![4]=1;
+        if(invalid=="unknown-color")data["color"]![0]![5]="Unknown";
+        if(invalid=="primitive-event")events.Add(42);
+        if(invalid=="null-event")events.Add(JValue.CreateNull());
+        if(invalid=="primitive-event-data")events[0]!["d"]=42;
+        if(invalid=="primitive-root-data")root["customData"]=42;
+        bool rejected=false;try{LoadSynthetic(root,features:invalid=="reference"?nominalFeatures|AnalysisFeatures.Reference:nominalFeatures,requiredExtensions:noodleCapability);}catch(NotSupportedException){rejected=true;}
+        Check(rejected,"Nominal track orientation keeps unverified dependency closed: "+invalid);
+    }
+}
+foreach(float start in new[]{-1f,-.99f,-.1f})foreach(float end in new[]{-.05f,.3f,.49f})
+{
+    if(end<=start)continue;
+    var points=new JArray(new JArray(-20,30,40,start),new JArray(0,0,0,end));
+    Check(NoodleVectorCurve.TryRead(points,out var curve)&&curve!.RestoredBeforeNote&&curve.At(.5f).IsZero
+        &&curve.At(start-1).X==-20,"Negative normalized keyframes clamp and restore before nominal contact");
+}
+Check(NoodleVectorCurve.TryRead(JArray.Parse("[[1,2,3,-0.99],[0,0,0,0.3,\"easeOutCirc\"]]"),out var negativeCirc)
+    &&negativeCirc!.At(MathF.BitIncrement(-.99f)).X<.9999f,"Circular easing retains progress at the first float after a negative keyframe");
+foreach(string invalid in new[]{"[[-1,2,3,-1.01],[0,0,0,0.3]]","[[1,2,3,-0.5],[0,0,0,-0.5]]","[[1,2,3,-0.1],[0,0,0,-0.2]]"})
+    Check(!NoodleVectorCurve.TryRead(JArray.Parse(invalid),out _),"Negative frames retain range and strict ordering checks");
 Check(NoodleVectorCurve.TryRead(entryPoints,out var entryCurve)&&entryCurve!.RestoredBeforeNote&&!entryCurve.AlwaysZero
     &&Math.Abs(entryCurve.At(.2f).Y-.4f)<1e-6&&entryCurve.At(.5f).IsZero&&entryCurve.At(2).IsZero,
     "Linear entry vector interpolates and clamps to zero before nominal note time");
 foreach(var invalidCurve in new JToken[]{JValue.CreateNull(),new JArray(),new JArray(0,0),new JValue("named-points"),
     JArray.Parse("[[0,1,0,0],[0,0,0,0]]"),JArray.Parse("[[0,1,0,0.4],[0,0,0,0.2]]"),
-    JArray.Parse("[[0,1,0,-0.1],[0,0,0,0.4]]"),JArray.Parse("[[0,1,0,0],[0,0,0,1.1]]"),
+    JArray.Parse("[[0,1,0,-1.01],[0,0,0,0.4]]"),JArray.Parse("[[0,1,0,0],[0,0,0,1.1]]"),
     JArray.Parse("[[0,1,0,0],[0,0,0,0.4,\"easeOutBack\"]]"),new JArray(0,new JRaw("NaN"),0),new JArray(0,1e100,0),
     JArray.Parse("[[0,1,0,0],[0,0,0,1e-50]]")})
     Check(!NoodleVectorCurve.TryRead(invalidCurve,out _),"Malformed, annotated or unresolved vector points never become linear by default");
 var entryMap=JObject.Parse("""{"version":"3.3.0","colorNotes":[{"b":2,"x":0,"y":0,"c":0,"d":1},{"b":4,"x":1,"y":1,"c":0,"d":1},{"b":6,"x":2,"y":0,"c":1,"d":8}],"obstacles":[]}""");
 var entryBaseline=LoadSynthetic(entryMap,requiredExtensions:noodleCapability);
+foreach(float end in new[]{-.1f,.3f,.5f,.75f})
+{
+    var root=(JObject)entryMap.DeepClone();
+    root["colorNotes"]![0]!["customData"]=new JObject{["animation"]=new JObject{["offsetPosition"]=new JArray(new JArray(-20,30,40,-.99f),new JArray(0,0,0,end))}};
+    bool accepted=true;LoadedMap? negativeLoaded=null;try{negativeLoaded=LoadSynthetic(root,requiredExtensions:noodleCapability);}catch(NotSupportedException){accepted=false;}
+    Check(accepted==(end<.5f),"Negative first frame does not relax the nominal restoration boundary");
+    if(accepted)Check(negativeLoaded!.Json==root.ToString()&&negativeLoaded.HasNoodleGeometry&&negativeLoaded.Input.Notes[0].CutDirectionAngleOffset==null,"Negative entry preserves source and unknown physical tilt");
+}
 var baselineSwings=CompatibleAnalysis.Analyze(entryBaseline.Input,reproduceKnownDefects:false);
+foreach(bool named in new[]{false,true})foreach(float firstTime in new[]{-.99f,0f})foreach(float lastTime in new[]{.3f,.5f})
+{
+    var root=JObject.Parse("""{"_version":"2.6.0","_notes":[{"_time":2,"_lineIndex":0,"_lineLayer":0,"_type":0,"_cutDirection":0},{"_time":4,"_lineIndex":1,"_lineLayer":1,"_type":1,"_cutDirection":8}],"_obstacles":[]}""");
+    var curve=new JArray(new JArray(-1.5,-.5,0,firstTime),new JArray(0,0,0,lastTime,"easeInOutCirc"));
+    root["_notes"]![0]!["_customData"]=new JObject{["_cutDirection"]=237,["_animation"]=new JObject{["_position"]=named?new JValue("entry"):curve}};
+    if(named)root["_customData"]=new JObject{["_pointDefinitions"]=new JArray(new JObject{["_name"]="entry",["_points"]=curve})};
+    bool accepted=true;LoadedMap? v2Entry=null;try{v2Entry=LoadSynthetic(root,requiredExtensions:noodleCapability);}catch(NotSupportedException){accepted=false;}
+    Check(accepted==(lastTime<.5f),"Legacy ordinary entry keeps strict nominal restoration boundary for inline and named curves");
+    if(accepted)Check(v2Entry!.Json==root.ToString()&&v2Entry.HasNoodleGeometry&&v2Entry.Input.Notes[0].CutDirectionAngleOffset==null&&v2Entry.Input.Notes[0].Direction==1,
+        "Legacy entry preserves source and direction override while keeping physical tilt unknown");
+    foreach(string unsupported in new[]{"bomb","fake","scale","local-rotation","time","nonzero-tail"})
+    {
+        var changed=(JObject)root.DeepClone();var custom=changed["_notes"]![0]!["_customData"]!;
+        custom["_animation"]!["_position"]=new JArray(new JArray(1,0,0,-.99f),new JArray(0,0,0,.3f));
+        if(unsupported=="bomb")changed["_notes"]![0]!["_type"]=3;
+        if(unsupported=="fake")custom["_fake"]=true;
+        if(unsupported=="scale")custom["_animation"]!["_scale"]=new JArray(1,1,1);
+        if(unsupported=="local-rotation")custom["_animation"]!["_localRotation"]=new JArray(new JArray(45,0,0,0),new JArray(0,0,0,.3f));
+        if(unsupported=="time")custom["_animation"]!["_time"]=new JArray(0);
+        if(unsupported=="nonzero-tail")custom["_animation"]!["_position"]![1]![0]=1;
+        bool rejected=false;try{LoadSynthetic(changed,requiredExtensions:noodleCapability);}catch(NotSupportedException){rejected=true;}
+        Check(rejected,"Legacy ordinary entry does not admit "+unsupported);
+    }
+}
 entryMap["colorNotes"]![0]!["customData"]=new JObject {["animation"]=new JObject {["offsetPosition"]=entryPoints.DeepClone()}};
 var withEntry=LoadSynthetic(entryMap,requiredExtensions:noodleCapability);
 var entrySwings=CompatibleAnalysis.Analyze(withEntry.Input,reproduceKnownDefects:false);
@@ -2189,7 +2354,7 @@ foreach(int densityMajor in new[]{2,3})foreach(bool densityFake in new[]{false,t
     Check(densityAnalysis.LeftBins.Length==0&&densityAnalysis.RightBins.Length==0&&densityMap.Input.Notes.All(n=>n.CutDirectionAngleOffset==null),"Independent density does not calculate hidden swings or first-note pose");
     Check(Math.Abs(densityAnalysis.Segments.Sum()*densityMap.Input.Duration/90-(densityFake?1:2))<.0001,"Independent density excludes fake notes");
     bool densityFullRejected=false;try{LoadSynthetic(densityRoot,features:AnalysisFeatures.FirstNotes,requiredExtensions:noodleCapability);}catch(NotSupportedException){densityFullRejected=true;}
-    Check(densityFullRejected,"Density support cannot admit unsupported world/player geometry");
+    Check(densityFullRejected==(densityMajor!=3||densityPlayer&&densityFake),"Nominal v3 permits an unwritten isolated player track but retains fake-note and v2 barriers");
     foreach(string densityMode in new[]{"Standard","Lawless","OneSaber","NoArrows"})
     {
         var modeMap=LoadSynthetic(densityRoot,features:AnalysisFeatures.Density,requiredExtensions:noodleCapability,characteristic:densityMode);
@@ -2419,5 +2584,239 @@ foreach(string forbidden in new[]{"player","track","rotation","animation","speed
     Check(standalone.Input.Notes[1].ScoringType==3&&combined.Input.Notes[1].ScoringType==6,"Combined arc tail keeps its raw head while standalone custom rows do not inherit it");
     Check(combined.Input.Notes[2].ScoringType==2&&standalone.Input.Notes[2].ScoringType==2,"Custom head matches remain additive after raw roles");
     Check(combined.Json==roles.ToString()&&combined.HasNoodleGeometry,"Combined arc ownership keeps source identity and unverified Legacy indices");
+}
+foreach(string mode in new[]{"Standard","Lawless","OneSaber","NoArrows"})
+{
+    var source=JObject.Parse("""{"version":"3.3.0","colorNotes":[{"b":2,"x":0,"y":0,"c":0,"d":8}],"rotationEvents":[{"b":1,"r":30}]}""");
+    var sceneNominal=LoadSynthetic(source,features:AnalysisFeatures.FirstNotes|AnalysisFeatures.Average,requiredExtensions:noodleCapability,characteristic:mode);
+    Check(sceneNominal.HasNoodleGeometry&&sceneNominal.Input.Notes.Single().CutDirectionAngleOffset==null&&sceneNominal.Input.Notes.Single().Direction==8,
+        "Scene-only rotation retains nominal notes and unknown physical tilt");
+}
+// Nonzero world rotation is a nominal metric projection, never a physical tilt.
+foreach(string mode in new[]{"Standard","Lawless","OneSaber","NoArrows"})
+foreach(bool arc in new[]{false,true})foreach(bool sceneRotation in new[]{false,true})foreach(int direction in new[]{0,4,8})
+foreach(var rotation in new[]{new JArray(0,30,0),new JArray(-15,0,0),new JArray(0,0,90),new JArray(12,23,34)})
+{
+    var source=JObject.Parse("""{"version":"3.3.0","colorNotes":[{"b":2,"x":1,"y":0,"c":0,"d":1,"a":17},{"b":3,"x":2,"y":1,"c":1,"d":1}],"obstacles":[]}""");
+    source["colorNotes"]![0]!["d"]=direction;
+    if(arc)source["sliders"]=JArray.Parse("""[{"b":2,"x":1,"y":0,"c":0,"d":1,"tb":4,"tx":2,"ty":1,"tc":1}]""");
+    if(sceneRotation)source["rotationEvents"]=JArray.Parse("""[{"b":1,"r":30},{"b":3,"e":1,"r":-15}]""");
+    var rotated=(JObject)source.DeepClone();rotated[arc?"sliders":"colorNotes"]![0]!["customData"]=new JObject{["worldRotation"]=rotation.DeepClone()};
+    const AnalysisFeatures flags=AnalysisFeatures.Average|AnalysisFeatures.Peak|AnalysisFeatures.Median|AnalysisFeatures.FirstNotes|AnalysisFeatures.Density|AnalysisFeatures.Squats;
+    var expected=LoadSynthetic(source,features:flags,requiredExtensions:noodleCapability,characteristic:mode);
+    var actual=LoadSynthetic(rotated,features:flags,requiredExtensions:noodleCapability,characteristic:mode);
+    var a=CompatibleAnalysis.Analyze(actual.Input,reproduceKnownDefects:false,features:flags);
+    var b=CompatibleAnalysis.Analyze(expected.Input,reproduceKnownDefects:false,features:flags);
+    Check(JToken.DeepEquals(JToken.FromObject(a),JToken.FromObject(b)),"World rotation preserves nominal metrics and raw directions");
+    Check(actual.HasNoodleGeometry&&actual.Input.Notes.All(n=>n.CutDirectionAngleOffset==null)&&actual.Json==rotated.ToString(),"World rotation never invents physical first-note tilt or changes source");
+    Check(WallAlertAdapter.Count(actual.SquatJson??actual.Json,120,false,true)==0,"World rotation of notes preserves independently validated empty walls");
+}
+foreach(string invalid in new[]{"short","scalar","null","nan","string","range","event","bomb","chain","size","player","legacy","mapping","reference"})
+{
+    var source=JObject.Parse("""{"version":"3.3.0","colorNotes":[{"b":2,"x":0,"y":0,"c":0,"d":1,"customData":{"worldRotation":[0,30,0]}}]}""");
+    var metadata=source["colorNotes"]![0]!["customData"]!;
+    if(invalid=="short")metadata["worldRotation"]=new JArray(0,30);
+    if(invalid=="scalar")metadata["worldRotation"]=30;
+    if(invalid=="null")metadata["worldRotation"]=JValue.CreateNull();
+    if(invalid=="nan")metadata["worldRotation"]![0]=double.NaN;
+    if(invalid=="string")metadata["worldRotation"]![0]="0";
+    if(invalid=="range")metadata["worldRotation"]![0]=1000001;
+    if(invalid=="event")source["rotationEvents"]=JArray.Parse("""[{"b":1,"r":"invalid"}]""");
+    if(invalid=="bomb")source["bombNotes"]=JArray.Parse("""[{"b":2,"x":1,"y":0}]""");
+    if(invalid=="chain")source["burstSliders"]=JArray.Parse("""[{"b":2,"x":0,"y":0,"c":0,"d":1,"tb":4,"tx":1,"ty":1,"sc":4,"s":1}]""");
+    if(invalid=="size")metadata["size"]=new JArray(.5,.5,.5);
+    if(invalid=="player")source["customData"]=JObject.Parse("""{"customEvents":[{"b":0,"t":"AssignPlayerToTrack","d":{"track":"player"}},{"b":0,"t":"AnimateTrack","d":{"track":"player","offsetPosition":[1,0,0]}}]}""");
+    if(invalid=="legacy")source=JObject.Parse("""{"_version":"2.6.0","_notes":[{"_time":2,"_lineIndex":0,"_lineLayer":0,"_type":0,"_cutDirection":1,"_customData":{"_rotation":[0,30,0]}}]}""");
+    bool blocked=false;
+    try{LoadSynthetic(source,features:invalid=="reference"?AnalysisFeatures.All:AnalysisFeatures.FirstNotes|AnalysisFeatures.Average,
+        requiredExtensions:invalid=="mapping"?combinedRequirements:noodleCapability,includeSwingWindowWalls:invalid=="reference");}
+    catch(NotSupportedException){blocked=true;}
+    Check(blocked,"Nominal world rotation retains scope barrier: "+invalid);
+}
+foreach(string mode in new[]{"Standard","Lawless","OneSaber","NoArrows"})
+foreach(bool fakeBomb in new[]{false,true})foreach(bool array in new[]{false,true})foreach(bool arc in new[]{false,true})foreach(int direction in new[]{0,4,8})
+foreach(string motion in new[]{"track","animation","rotation","flags"})
+{
+    var source=JObject.Parse("""{"version":"3.3.0","colorNotes":[{"b":2,"x":0,"y":0,"c":0,"d":1},{"b":2.1,"x":1,"y":1,"c":0,"d":1},{"b":4,"x":2,"y":0,"c":1,"d":8}],"customData":{"customEvents":[{"b":0,"t":"AnimateTrack","d":{"track":"decorative","localRotation":[90,0,0]}}]}}""");
+    source["colorNotes"]![0]!["d"]=direction;
+    if(arc)source["sliders"]=JArray.Parse("""[{"b":2,"x":0,"y":0,"c":0,"d":1,"tb":4,"tx":2,"ty":0,"tc":8}]""");
+    var changed=(JObject)source.DeepClone();var fake=JObject.Parse("""{"b":2,"x":2,"y":2,"c":0,"d":8,"customData":{"NE_fake":true}}""");
+    var data=(JObject)fake["customData"]!;
+    if(motion=="track")data["track"]="decorative";
+    if(motion=="animation")data["animation"]=JObject.Parse("""{"definitePosition":[[0,10,500,0]],"scale":[[20,20,20,0]]}""");
+    if(motion=="rotation")data["worldRotation"]=new JArray(30,45,90);
+    if(motion=="flags"){data["disableNoteGravity"]=true;data["disableNoteLook"]=true;data["_disableNoteGravity"]=false;}
+    if(array){data["NE_fake"]=false;changed["customData"]!["fakeColorNotes"]=new JArray(fake);}else ((JArray)changed["colorNotes"]!).Insert(1,fake);
+    if(fakeBomb)changed["customData"]!["fakeBombNotes"]=JArray.Parse("""[{"b":4,"x":2,"y":0,"customData":{"track":"decorative","animation":{"scale":[[50,50,50,0]]},"disableNoteGravity":true}}]""");
+    const AnalysisFeatures flags=AnalysisFeatures.Average|AnalysisFeatures.Peak|AnalysisFeatures.Median|AnalysisFeatures.FirstNotes|AnalysisFeatures.Density;
+    var nominal=LoadSynthetic(source,features:flags,requiredExtensions:noodleCapability,characteristic:mode);
+    var projected=LoadSynthetic(changed,features:flags,requiredExtensions:noodleCapability,characteristic:mode);
+    var actual=CompatibleAnalysis.Analyze(projected.Input,reproduceKnownDefects:false,features:flags);
+    Check(JToken.DeepEquals(JToken.FromObject(actual),JToken.FromObject(CompatibleAnalysis.Analyze(nominal.Input,reproduceKnownDefects:false,features:flags))),"Decorative fake motion preserves nominal real-note metrics and graph");
+    Check(actual.LeftBins.Sum()==(direction==4?2:1)&&actual.RightBins.Sum()==1&&projected.Input.Notes.Count(n=>n.IsFake)>=1,"Decorative motion preserves fake exclusion and direction-sensitive swing grouping");
+    Check(projected.HasNoodleGeometry&&projected.Input.Notes.All(n=>n.CutDirectionAngleOffset==null)&&projected.Json==changed.ToString(),"Decorative projection retains source and never invents physical tilt");
+}
+foreach(string invalid in new[]{"real","shared","player","bomb","chain","unknown","unknown-animation","bad-track","bad-flag","mapping","reference","Lightshow"})
+{
+    var source=JObject.Parse("""{"version":"3.3.0","colorNotes":[{"b":2,"x":0,"y":0,"c":0,"d":1},{"b":2,"x":2,"y":2,"c":0,"d":8,"customData":{"NE_fake":true,"track":"decorative","animation":{"scale":[[20,20,20,0]]}}}],"customData":{"customEvents":[{"b":0,"t":"AnimateTrack","d":{"track":"decorative","localRotation":[90,0,0]}}]}}""");
+    var data=source["colorNotes"]![1]!["customData"]!;
+    if(invalid=="real")data["NE_fake"]=false;
+    if(invalid=="shared")source["colorNotes"]![0]!["customData"]=new JObject{["track"]="decorative"};
+    if(invalid=="player")((JArray)source["customData"]!["customEvents"]!).Add(JObject.Parse("""{"b":0,"t":"AssignPlayerToTrack","d":{"track":"player"}}"""));
+    if(invalid=="bomb")source["bombNotes"]=JArray.Parse("""[{"b":2,"x":1,"y":0}]""");
+    if(invalid=="chain")source["burstSliders"]=JArray.Parse("""[{"b":2,"x":0,"y":0,"c":0,"d":1,"tb":4,"tx":1,"ty":1,"sc":4,"s":1}]""");
+    if(invalid=="unknown")data["unknownGameplay"]=true;
+    if(invalid=="unknown-animation")data["animation"]!["unknownGameplay"]=new JArray(1);
+    if(invalid=="bad-track")data["track"]=1;
+    if(invalid=="bad-flag")data["disableNoteLook"]="true";
+    bool blocked=false;
+    try{LoadSynthetic(source,features:invalid=="reference"?AnalysisFeatures.All:AnalysisFeatures.FirstNotes|AnalysisFeatures.Average,
+        requiredExtensions:invalid=="mapping"?combinedRequirements:noodleCapability,characteristic:invalid=="Lightshow"?invalid:"Standard",includeSwingWindowWalls:invalid=="reference");}
+    catch(NotSupportedException){blocked=true;}
+    Check(blocked==(invalid is not ("shared" or "real")),"Decorative fake boundaries retain refusals; verified scale/orientation supplies nominal real notes: "+invalid);
+}
+{
+    var source=JObject.Parse("""{"version":"3.3.0","colorNotes":[{"b":2,"x":0,"y":0,"c":0,"d":1},{"b":2,"x":2,"y":2,"c":0,"d":1,"customData":{"NE_fake":true,"track":"static-decorative"}}]}""");
+    var without=(JObject)source.DeepClone();((JObject)without["colorNotes"]![1]!["customData"]!).Remove("track");
+    var baseline=LoadSynthetic(without,features:AnalysisFeatures.FirstNotes,requiredExtensions:noodleCapability);
+    var staticFake=LoadSynthetic(source,features:AnalysisFeatures.FirstNotes,requiredExtensions:noodleCapability);
+    Check(JToken.DeepEquals(JToken.FromObject(baseline.Input),JToken.FromObject(staticFake.Input))&&baseline.HasNoodleGeometry==staticFake.HasNoodleGeometry,
+        "Already validated static fake tracks keep their known baseline tilt");
+}
+foreach(var sample in new[]{(Easing:"easeInExpo",Beat:1f,End:.031f),(Easing:"easeInOutExpo",Beat:.5f,End:.0154f)})
+{
+    var source=JObject.Parse("""{"version":"3.3.0","colorNotes":[{"b":1,"x":0,"y":0,"c":0,"d":1,"customData":{"track":"entry"}}],"customData":{"customEvents":[{"b":0,"t":"AnimateTrack","d":{"track":"entry","duration":2,"offsetPosition":[[0,1,0,0],[0,0,0,0.031]]}}]}}""");
+    source["colorNotes"]![0]!["b"]=sample.Beat;
+    var data=source["customData"]!["customEvents"]![0]!["d"]!;
+    data["easing"]=sample.Easing;data["offsetPosition"]![1]![3]=sample.End;
+    bool blocked=false;
+    try{LoadSynthetic(source,features:AnalysisFeatures.Average,requiredExtensions:noodleCapability);}
+    catch(NotSupportedException){blocked=true;}
+    Check(blocked,"Track restored in classic easing but still moving in normalized easing stays blocked: "+sample.Easing);
+    source["colorNotes"]![0]!["b"]=3;
+    Check(LoadSynthetic(source,features:AnalysisFeatures.Average,requiredExtensions:noodleCapability).HasNoodleGeometry,
+        "Track restored under both easing profiles remains available: "+sample.Easing);
+}
+var arcNominalBase=JObject.Parse("""{"version":"3.3.0","colorNotes":[{"b":2,"x":0,"y":0,"c":0,"d":1,"customData":{"disableNoteGravity":true,"animation":{"offsetPosition":[[2,3,4,-0.99],[0,0,0,0.3]]}}},{"b":4,"x":1,"y":1,"c":0,"d":0},{"b":6,"x":2,"y":1,"c":1,"d":8}],"sliders":[{"b":2,"x":0,"y":0,"c":0,"d":1,"tb":4,"tx":1,"ty":1,"tc":0,"customData":{"disableNoteGravity":true,"animation":{"offsetPosition":[[0,4,3,-0.99],[0,0,0,0.8]]}}}]}""");
+var arcNominalFeatures=AnalysisFeatures.Average|AnalysisFeatures.Peak|AnalysisFeatures.Median|AnalysisFeatures.FirstNotes|AnalysisFeatures.Density|AnalysisFeatures.ImportedDeaths;
+foreach(bool named in new[]{false,true})foreach(string characteristic in new[]{"Standard","Lawless","OneSaber","NoArrows"})
+{
+    var source=(JObject)arcNominalBase.DeepClone();
+    if(named){var points=source["sliders"]![0]!["customData"]!["animation"]!["offsetPosition"]!.DeepClone();source["customData"]=new JObject{["pointDefinitions"]=new JObject{["arc"]=points}};source["sliders"]![0]!["customData"]!["animation"]!["offsetPosition"]="arc";}
+    string json=source.ToString();var neutral=(JObject)source.DeepClone();
+    foreach(var item in neutral["colorNotes"]!.Concat(neutral["sliders"]!))if(item["customData"] is JObject data){data.Remove("animation");data.Remove("disableNoteGravity");}
+    var actual=LoadSynthetic(source,features:arcNominalFeatures,requiredExtensions:noodleCapability,characteristic:characteristic,includeSwingWindowWalls:false);
+    var baseline=LoadSynthetic(neutral,features:arcNominalFeatures,requiredExtensions:noodleCapability,characteristic:characteristic,includeSwingWindowWalls:false);
+    var a=CompatibleAnalysis.Analyze(actual.Input,false);var b=CompatibleAnalysis.Analyze(baseline.Input,false);
+    Check(actual.Features.Contains("noodle-nominal-arc-animation")&&actual.HasNoodleGeometry,"Isolated local arc motion supplies explicitly nominal metrics");
+    Check(actual.Input.Notes.All(n=>!n.CutDirectionAngleOffset.HasValue),"Nominal arc profile keeps physical first-note tilt unknown");
+    Check(a.LeftBins.SequenceEqual(b.LeftBins)&&a.RightBins.SequenceEqual(b.RightBins)&&a.Segments.SequenceEqual(b.Segments),"Local arc/settled linked-note projection preserves bins and graph");
+    Check(actual.Json==json&&source.ToString()==json,"Nominal arc projection preserves source identity");
+}
+{
+    var source=(JObject)arcNominalBase.DeepClone();
+    ((JArray)source["sliders"]!).Add(JObject.Parse("""{"b":6,"x":2,"y":1,"c":1,"d":8,"tb":8,"tx":1,"ty":1,"tc":1,"customData":{"animation":{"dissolve":[[0,0],[1,1]]}}}"""));
+    source["customData"]=JObject.Parse("""{"environment":[{"id":"scenery","lookupMethod":"Exact","position":[0,10,0]}],"materials":{"visual":{"shader":"Standard"}}}""");
+    var sceneryArcMap=LoadSynthetic(source,features:arcNominalFeatures|AnalysisFeatures.Squats,requiredExtensions:noodleCapability);
+    Check(sceneryArcMap.HasNoodleGeometry&&sceneryArcMap.Features.Contains("noodle-nominal-arc-animation")&&sceneryArcMap.SquatJson!=null,"Unassigned scenery, visual sibling arcs and independent walls retain the nominal profile");
+}
+foreach(string invalid in new[]{"mapping","reference","Lightshow","bomb","chain","track","events","scene-track","fake","scale","rotation","time","late-note","look","bad-gravity","unknown","bad-curve","missing-name","bad-root"})
+{
+    var source=(JObject)arcNominalBase.DeepClone();var data=(JObject)source["sliders"]![0]!["customData"]!;
+    if(invalid=="bomb")source["bombNotes"]=JArray.Parse("""[{"b":3,"x":0,"y":0}]""");
+    if(invalid=="chain")source["burstSliders"]=JArray.Parse("""[{"b":2,"c":0,"x":0,"y":0,"d":1,"tb":4,"tx":1,"ty":1,"sc":4,"s":1}]""");
+    if(invalid=="track")data["track"]="shared";
+    if(invalid=="events")source["customData"]=JObject.Parse("""{"customEvents":[{"b":0,"t":"AssignPlayerToTrack","d":{"track":"player"}},{"b":0,"t":"AnimateTrack","d":{"track":"player","offsetPosition":[1,0,0]}}]}""");
+    if(invalid=="scene-track")source["customData"]=JObject.Parse("""{"environment":[{"id":"fixture","lookupMethod":"Exact","track":"shared"}]}""");
+    if(invalid=="fake")data["NE_fake"]=true;
+    if(invalid is "scale" or "rotation" or "time")data["animation"]![invalid=="rotation"?"localRotation":invalid]=new JArray(1,1,1);
+    if(invalid=="late-note")source["colorNotes"]![0]!["customData"]!["animation"]!["offsetPosition"]![1]![3]=.5;
+    if(invalid=="look")source["colorNotes"]![0]!["customData"]!["disableNoteLook"]=true;
+    if(invalid=="bad-gravity")data["disableNoteGravity"]="true";
+    if(invalid=="unknown")data["unknownGameplay"]=true;
+    if(invalid=="bad-curve")data["animation"]!["offsetPosition"]![1]![3]=2;
+    if(invalid=="missing-name")data["animation"]!["offsetPosition"]="missing";
+    if(invalid=="bad-root")source["customData"]=true;
+    bool blocked=false;
+    try{LoadSynthetic(source,features:invalid=="reference"?AnalysisFeatures.All:arcNominalFeatures,requiredExtensions:invalid=="mapping"?combinedRequirements:noodleCapability,
+        characteristic:invalid=="Lightshow"?invalid:"Standard",includeSwingWindowWalls:invalid=="reference");}
+    catch(NotSupportedException){blocked=true;}
+    Check(blocked,"Nominal arc profile retains unrelated boundaries: "+invalid);
+}
+{
+    var inline=(JObject)arcNominalBase.DeepClone();
+    ((JArray)inline["sliders"]!).Add(inline["sliders"]![0]!.DeepClone());
+    var named=(JObject)inline.DeepClone();
+    var points=named["sliders"]![0]!["customData"]!["animation"]!["offsetPosition"]!.DeepClone();
+    named["customData"]=new JObject{["pointDefinitions"]=new JObject{["sharedArc"]=points}};
+    foreach(var arc in named["sliders"]!)arc["customData"]!["animation"]!["offsetPosition"]="sharedArc";
+    var expected=LoadSynthetic(inline,features:arcNominalFeatures,requiredExtensions:noodleCapability);
+    var actual=LoadSynthetic(named,features:arcNominalFeatures,requiredExtensions:noodleCapability);
+    Check(JToken.DeepEquals(JToken.FromObject(actual.Input),JToken.FromObject(expected.Input)),"Repeated named arcs retain inline nominal results");
+    named["customData"]!["pointDefinitions"]!["sharedArc"]=new JArray(0,0);
+    bool rejected=false;try{LoadSynthetic(named,features:arcNominalFeatures,requiredExtensions:noodleCapability);}catch(NotSupportedException){rejected=true;}
+    Check(rejected,"An arc definition name validated in another load cannot admit an invalid curve");
+
+    inline=(JObject)arcNominalBase.DeepClone();
+    var entry=inline["colorNotes"]![0]!["customData"]!["animation"]!["offsetPosition"]!.DeepClone();
+    inline["colorNotes"]![1]!["customData"]=new JObject{["animation"]=new JObject{["offsetPosition"]=entry.DeepClone()}};
+    named=(JObject)inline.DeepClone();
+    named["customData"]=new JObject{["pointDefinitions"]=new JObject{["sharedEntry"]=entry}};
+    foreach(var note in named["colorNotes"]!.Take(2))note["customData"]!["animation"]!["offsetPosition"]="sharedEntry";
+    expected=LoadSynthetic(inline,features:arcNominalFeatures,requiredExtensions:noodleCapability);
+    actual=LoadSynthetic(named,features:arcNominalFeatures,requiredExtensions:noodleCapability);
+    Check(JToken.DeepEquals(JToken.FromObject(actual.Input),JToken.FromObject(expected.Input)),"Repeated named note entries retain isolated inline results");
+    named["customData"]!["pointDefinitions"]!["sharedEntry"]=new JArray(0,0);
+    rejected=false;try{LoadSynthetic(named,features:arcNominalFeatures,requiredExtensions:noodleCapability);}catch(NotSupportedException){rejected=true;}
+    Check(rejected,"A note entry name validated in another load cannot admit an invalid curve");
+}
+{
+    var plain=JObject.Parse("""{"version":"3.3.0","colorNotes":[{"b":2,"x":0,"y":0,"c":0,"d":1}],"obstacles":[]}""");
+    var expected=LoadSynthetic(plain);
+    string[] collections={"fakeColorNotes","fakeBombNotes","fakeObstacles","fakeBurstSliders"};
+    foreach(bool chroma in new[]{false,true})foreach(string name in collections.Append("all"))
+    {
+        var root=(JObject)plain.DeepClone();var metadata=new JObject();
+        foreach(string key in name=="all"?collections:new[]{name})metadata[key]=new JArray();
+        root["customData"]=metadata;
+        var actual=LoadSynthetic(root,requiredExtensions:chroma?new[]{"Chroma"}:null);
+        Check(!actual.NoodleExtensions&&actual.Json==root.ToString()&&JToken.DeepEquals(JToken.FromObject(actual.Input),JToken.FromObject(expected.Input)),"Empty canonical fake collections preserve ordinary v3 input/source with or without Chroma");
+    }
+    foreach(string invalid in new[]{"nonempty","null","object","scalar","note-scope","legacy-scope","v4","object-flag"})
+    {
+        var root=(JObject)plain.DeepClone();root["customData"]=new JObject{["fakeColorNotes"]=new JArray()};
+        if(invalid=="nonempty")root["customData"]!["fakeColorNotes"]=new JArray(new JObject());
+        if(invalid=="null")root["customData"]!["fakeColorNotes"]=JValue.CreateNull();
+        if(invalid=="object")root["customData"]!["fakeColorNotes"]=new JObject();
+        if(invalid=="scalar")root["customData"]!["fakeColorNotes"]=false;
+        if(invalid=="note-scope"){root.Remove("customData");root["colorNotes"]![0]!["customData"]=new JObject{["fakeColorNotes"]=new JArray()};}
+        if(invalid=="legacy-scope"){root["_customData"]=root["customData"]!.DeepClone();root.Remove("customData");}
+        if(invalid=="v4")root["version"]="4.1.0";
+        if(invalid=="object-flag")root["colorNotes"]![0]!["customData"]=new JObject{["NE_fake"]=false};
+        bool rejected=false;try{LoadSynthetic(root);}catch(NotSupportedException){rejected=true;}
+        Check(rejected,"Empty fake collection exception preserves the unsupported boundary: "+invalid);
+    }
+}
+{
+    var legacyJson=JObject.Parse("""{"_version":"1.5.0","_beatsPerMinute":37,"_shuffle":2,"_shufflePeriod":0.5,"_notes":[{"_time":2,"_lineIndex":0,"_lineLayer":0,"_type":0,"_cutDirection":1}],"_events":[],"_obstacles":[{"_time":3,"_duration":2,"_lineIndex":1,"_width":2,"_type":1}]}""");
+    var old=(JObject)legacyJson.DeepClone();old["_version"]="2.0.0";
+    var expected=LoadSynthetic(old);
+    foreach(bool chroma in new[]{false,true})
+    {
+        var actual=LoadSynthetic(legacyJson,requiredExtensions:chroma?new[]{"Chroma"}:null);
+        Check(actual.Version=="1.5.0"&&actual.Json==legacyJson.ToString()&&actual.Features.Contains("legacy-v1.5"),"Legacy 1.5 admission preserves source identity and explicit format feature");
+        Check(JToken.DeepEquals(JToken.FromObject(actual.Input),JToken.FromObject(expected.Input))&&actual.Input.Notes.Single().Time==1,"Legacy 1.5 uses verified pre-2.5 conversion and Info BPM");
+        Check(WallAlertAdapter.Count(actual.Json,120)==1,"Legacy 1.5 ordinary crouch walls retain v2-shaped coverage");
+    }
+    foreach(string invalid in new[]{"1.0.0","1.4.9","1.5.1","1.5.0.0","1.6.0","alias","noodle","mapping"})
+    {
+        var root=(JObject)legacyJson.DeepClone();
+        if(invalid=="alias"){root["version"]="1.5.0";root.Remove("_version");}
+        else if(invalid is not ("noodle" or "mapping"))root["_version"]=invalid;
+        bool blocked=false;
+        try{LoadSynthetic(root,requiredExtensions:invalid=="noodle"?new[]{"Noodle Extensions"}:invalid=="mapping"?new[]{"Mapping Extensions"}:null);}
+        catch(NotSupportedException){blocked=true;}
+        Check(blocked,"Legacy 1.5 does not admit unverified headers/extensions: "+invalid);
+    }
 }
 Console.WriteLine($"Passed {checks} checks.");
