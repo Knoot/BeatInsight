@@ -110,6 +110,10 @@ Check(analysis.MapKey==key&&analysis.MapVersion=="3.3.0"&&analysis.Duration==12,
 Check(analysis.Corrected.LeftBins.Sum()==2&&analysis.Corrected.RightBins.Sum()==1&&analysis.MedianLeft==2&&analysis.MedianRight==1,"UI snapshot contains corrected per-hand statistics");
 Check(analysis.HasLeftNote&&analysis.HasRightNote&&analysis.Corrected.Segments.Length==90&&analysis.Corrected.Colors.Length==90,"Directions availability and graph data are present");
 Check(analysis.LegacyHistoryStatus=="available"&&analysis.OwnHistoryStatus=="available"&&analysis.DeathMarkers.Length==2,"Both history sources and practice filtering");
+var segmentedHistory=SelectedMapAnalyzer.LoadSegmentedAsync(request,360,default).GetAwaiter().GetResult();
+Check(JToken.DeepEquals(JToken.FromObject(segmentedHistory.DeathMarkers),JToken.FromObject(analysis.DeathMarkers)),
+    "Segment count does not rebucket or change history markers");
+
 Check(analysis.Corrected.HistoryIndices.Length==0&&analysis.Compatible.HistoryIndices.Length==1,"Legacy history is not reindexed against corrected notes");
 Check(analysis.DeathMarkers.Any(m=>m.ColorHex=="#FFFF00"&&m.SongTimeSeconds==1.25)&&analysis.DeathMarkers.Any(m=>m.ColorHex=="#FF0000"&&m.PositionStatus=="completion-song-time-estimate"),"Legacy and own markers retain positions, colors and precision");
 Check(File.ReadAllText(legacyFile)==legacyBefore&&File.ReadAllText(ownFile)==ownBefore,"Selection analysis never writes history");

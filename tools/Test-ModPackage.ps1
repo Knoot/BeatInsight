@@ -350,7 +350,7 @@ try {
         $field=$owner.Fields|Where-Object Name -eq $item.field
         if(!$field -or !$field.FieldType.FullName.Contains($item.expected)){throw "Missing or changed menu source field: $($item.type).$($item.field)"}
     }
-    $menuSources=$plugin.Types|Where-Object FullName -in @('BeatInsight.Mod.MenuAnalysis','BeatInsight.Mod.GameMapDocuments','BeatInsight.Mod.DensityApi')
+    $menuSources=$plugin.Types|Where-Object FullName -in @('BeatInsight.Mod.MenuAnalysis','BeatInsight.Mod.GameMapDocuments','BeatInsight.Mod.DensityApi','BeatInsight.Mod.MapAnalysisApi')
     function Get-MenuSourceTypes($type){$type;foreach($nested in $type.NestedTypes){Get-MenuSourceTypes $nested}}
     $menuInstructions=@( $menuSources|ForEach-Object {Get-MenuSourceTypes $_}|ForEach-Object {$_.Methods|Where-Object HasBody|ForEach-Object {$_.Body.Instructions}})
     if($menuInstructions|Where-Object {($_.OpCode.Name -eq 'ldstr' -and $_.Operand -eq '_beatmapPath') -or

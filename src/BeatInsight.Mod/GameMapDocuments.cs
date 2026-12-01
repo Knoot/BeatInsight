@@ -10,7 +10,7 @@ namespace BeatInsight.Mod;
 
 internal static class GameMapDocuments
 {
-    internal static async Task<SelectedMapRequest> CaptureAsync(MenuSelection selection, CancellationToken token, bool menuDiagnostics = false)
+    internal static async Task<SelectedMapRequest> CaptureAsync(MenuSelection selection, CancellationToken token, bool menuDiagnostics = false, bool requireDuration = false)
     {
         var result=await UnityMainThreadTaskScheduler.Factory.StartNew(()=> {
             token.ThrowIfCancellationRequested();
@@ -31,9 +31,10 @@ internal static class GameMapDocuments
                 var key=selection.Key;
                 string json=result.beatmapLevelData.GetBeatmapString(in key)??throw new FileNotFoundException("Selected bundled beatmap data is unavailable");
                 string? audio=result.beatmapLevelData.GetAudioDataString();
-                bool needDuration=(selection.Features&(AnalysisFeatures.Density|AnalysisFeatures.ImportedDeaths|AnalysisFeatures.OwnDeaths|AnalysisFeatures.Reference))!=0;
+                bool needDuration=requireDuration||(selection.Features&(AnalysisFeatures.Density|AnalysisFeatures.ImportedDeaths|AnalysisFeatures.OwnDeaths|AnalysisFeatures.Reference))!=0;
                 float duration=needDuration?(bundled.songAudioClip!=null?bundled.songAudioClip.length:level.songDuration):0;
                 var documents=MapDocuments.Bundled(json,audio,level.beatsPerMinute,duration,selection.Characteristic,selection.Difficulty);
+                if(requireDuration)documents=new MapDocuments(documents.InfoJson,documents.BeatmapJson,documents.AudioJson,documents.File,duration);
                 if(menuDiagnostics)RuntimeDiagnostics.Record("menu.documents",new{source="bundle",selection.LevelId,
                     selection.Characteristic,selection.Difficulty,characters=json.Length,audioCharacters=audio?.Length,bpm=level.beatsPerMinute,duration});
                 return new SelectedMapRequest(selection.LevelId,selection.Characteristic,selection.Difficulty,selection.DifficultyRank,"",
@@ -46,7 +47,7 @@ internal static class GameMapDocuments
             string info=CachedCustomInfo.Read(selection.Model,selection.LevelId);
             string beatmap=result.beatmapLevelData.GetBeatmapString(in selectedKey)??throw new FileNotFoundException("Selected custom beatmap data is unavailable");
             string? customAudio=result.beatmapLevelData.GetAudioDataString();
-            bool customDuration=(selection.Features&(AnalysisFeatures.Density|AnalysisFeatures.ImportedDeaths|AnalysisFeatures.OwnDeaths|AnalysisFeatures.Reference))!=0;
+            bool customDuration=requireDuration||(selection.Features&(AnalysisFeatures.Density|AnalysisFeatures.ImportedDeaths|AnalysisFeatures.OwnDeaths|AnalysisFeatures.Reference))!=0;
             float? length=customDuration?(selection.Model.GetBeatmapLevel(selection.LevelId)??throw new FileNotFoundException("Selected custom level metadata is unavailable")).songDuration:null;
             var customDocuments=MapDocuments.Custom(info,beatmap,customAudio,length);
             if(menuDiagnostics)RuntimeDiagnostics.Record("menu.documents",new{source="custom-cache",selection.LevelId,selection.Characteristic,selection.Difficulty,

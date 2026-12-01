@@ -19,6 +19,10 @@ public static class CompatibleAnalysis
         5 => 135f, 6 => -45f, 7 => 45f, _ => 0f
     };
     public static AnalysisResult Analyze(MapInput input, bool reproduceKnownDefects = true, IEnumerable<PlayRecord>? history = null,AnalysisFeatures features=AnalysisFeatures.All)
+        => Analyze(input, reproduceKnownDefects, history, features, 90, true);
+
+    public static AnalysisResult Analyze(MapInput input, bool reproduceKnownDefects, IEnumerable<PlayRecord>? history,
+        AnalysisFeatures features, int segmentCount, bool includeColors)
     {
         bool bins=(features&(AnalysisFeatures.Average|AnalysisFeatures.Peak|AnalysisFeatures.Median))!=0;
         var notes = input.Notes.Where(n => reproduceKnownDefects?n.ScoringType<=3:!n.IsFake).ToArray();
@@ -40,7 +44,7 @@ public static class CompatibleAnalysis
         }
         int[] total = (features&(AnalysisFeatures.Average|AnalysisFeatures.Peak))!=0?left.Zip(right, (a, b) => a + b).ToArray():Array.Empty<int>();
         var previewNotes=(features&(AnalysisFeatures.Density|AnalysisFeatures.ImportedDeaths))!=0?notes.Where(n=>!n.IsFake).ToArray():Array.Empty<MapNote>();
-        var values = (features&AnalysisFeatures.Density)!=0?SegmentValues(previewNotes, input.Duration):Array.Empty<float>();
+        var values = (features&AnalysisFeatures.Density)!=0?SegmentValues(previewNotes, input.Duration, segmentCount):Array.Empty<float>();
         var indices=(features&AnalysisFeatures.ImportedDeaths)!=0?(history??Enumerable.Empty<PlayRecord>()).Where(r=>r.LastNote>0).OrderByDescending(r=>r.Date).Take(100).Select(r=>r.LastNote).ToArray():Array.Empty<int>();
         var historyTimes=indices.Length>0?input.Notes.Where(n=>n.ScoringType<=3&&!n.IsFake).SelectMany(n=>Enumerable.Repeat(n.Time,Math.Max(1,n.SliceCount))).ToArray():Array.Empty<float>();
         var seconds=indices.Select(i=>i>=0&&i<historyTimes.Length?historyTimes[i]:0f).ToArray();
@@ -51,7 +55,7 @@ public static class CompatibleAnalysis
             LeftPeak = (features&AnalysisFeatures.Peak)!=0?left.DefaultIfEmpty().Max():0, RightPeak = (features&AnalysisFeatures.Peak)!=0?right.DefaultIfEmpty().Max():0, TotalPeak = (features&AnalysisFeatures.Peak)!=0?total.DefaultIfEmpty().Max():0,
             FirstLeft = (features&AnalysisFeatures.FirstNotes)!=0&&notes.FirstOrDefault(n => n.Color == 0) is MapNote firstLeft?NoteAngle(firstLeft,!reproduceKnownDefects):0,
             FirstRight = (features&AnalysisFeatures.FirstNotes)!=0&&notes.FirstOrDefault(n => n.Color == 1) is MapNote firstRight?NoteAngle(firstRight,!reproduceKnownDefects):0,
-            Segments = values, Colors = values.Select(Color).ToArray(),
+            Segments = values, Colors = includeColors ? values.Select(Color).ToArray() : Array.Empty<float[]>(),
             HistoryIndices=indices,HistorySeconds=seconds,HistoryNormalized=seconds.Select(t=>input.Duration>0?t/input.Duration:0).ToArray()
         };
     }
@@ -63,28 +67,32 @@ public static class CompatibleAnalysis
     }
     static void Add(MapNote n, ref MapNote? previous, int[] bins,bool corrected)
     {
-        bool accepted = previous == null;
-        if (previous != null)
-        {
-            float dt = n.Time - previous.Time;
-            float angle = Math.Abs(NoteAngle(n,corrected) - NoteAngle(previous,corrected));
-            if (angle >= 180) angle -= 180;
-            accepted = dt > .06f || angle > 90f;
-        }
-        if (accepted) bins[(int)Math.Floor(n.Time)]++;
+        if (IsSwing(n, previous, corrected)) bins[(int)Math.Floor(n.Time)]++;
         previous = n;
     }
-    public static float[] SegmentValues(MapNote[] notes, float duration)
+    internal static bool IsSwing(MapNote note, MapNote? previous, bool corrected)
     {
+        if (previous == null) return true;
+        float angle = Math.Abs(NoteAngle(note, corrected) - NoteAngle(previous, corrected));
+        if (angle >= 180) angle -= 180;
+        return note.Time - previous.Time > .06f || angle > 90f;
+    }
+
+    public static float[] SegmentValues(MapNote[] notes, float duration)
+        => SegmentValues(notes, duration, 90);
+
+    public static float[] SegmentValues(MapNote[] notes, float duration, int segmentCount)
+    {
+        if (segmentCount < 1 || segmentCount > 360) throw new ArgumentOutOfRangeException(nameof(segmentCount));
         if (duration <= 0 || notes.Length==0) return Array.Empty<float>();
-        var values = new float[90];
+        var values = new float[segmentCount];
         int index = 0;
-        for (int segment = 0; segment < 90; segment++)
+        for (int segment = 0; segment < segmentCount; segment++)
         {
             int count = 0;
-            float end = (segment + 1) * duration / 90;
+            float end = (segment + 1) * duration / segmentCount;
             while (index < notes.Length && notes[index].Time <= end) { count++; index++; }
-            values[segment] = count / (duration / 90);
+            values[segment] = count / (duration / segmentCount);
         }
         return values;
     }

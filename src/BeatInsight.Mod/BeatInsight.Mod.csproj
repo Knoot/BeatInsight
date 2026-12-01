@@ -5,7 +5,7 @@
     <RootNamespace>BeatInsight.Mod</RootNamespace>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
-    <Version>0.3.1</Version>
+    <Version>0.4.0</Version>
     <GameVersion Condition="'$(GameVersion)' == ''">1.40.8</GameVersion>
   </PropertyGroup>
   <ItemGroup>

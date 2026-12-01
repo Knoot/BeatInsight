@@ -1,12 +1,7 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using BeatInsight.Core;
-using BeatInsight.Formats;
-using IPA.Utilities.Async;
 
 namespace BeatInsight.Mod;
 
@@ -40,38 +35,12 @@ public static class DensityApi
 {
     public const int ContractVersion = 1;
 
-    public static async Task<DensityTimeline> AnalyzeAsync(
+    public static Task<DensityTimeline> AnalyzeAsync(
         BeatmapLevelsModel model, BeatmapKey key, CancellationToken cancellationToken = default)
-    {
-        if (model == null) throw new ArgumentNullException(nameof(model));
-        var selection = await UnityMainThreadTaskScheduler.Factory.StartNew(() =>
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (!key.IsValid()) throw new ArgumentException("A valid beatmap key is required.", nameof(key));
-            return new MenuSelection(model, key, AnalysisFeatures.Density, null, false,
-                LegacyTimingCapabilities.Snapshot());
-        }, cancellationToken).ConfigureAwait(false);
+        => AnalyzeAsync(model, key, DensityTimeline.SegmentCount, cancellationToken);
 
-        try
-        {
-            var request = await GameMapDocuments.CaptureAsync(selection, cancellationToken).ConfigureAwait(false);
-            var result = await SelectedMapAnalyzer.LoadAsync(request, cancellationToken).ConfigureAwait(false);
-            cancellationToken.ThrowIfCancellationRequested();
-            if (result.Duration <= 0 || float.IsNaN(result.Duration) || float.IsInfinity(result.Duration))
-                return new DensityTimeline(selection, null, null, result.DensityError ?? "Map duration is unavailable.");
-            if (result.DensityError != null)
-                return new DensityTimeline(selection, result.Duration, null, result.DensityError);
-
-            var segments = result.Corrected.Segments;
-            if (segments.Length == 0) segments = new float[DensityTimeline.SegmentCount];
-            if (segments.Length != DensityTimeline.SegmentCount || segments.Any(value => float.IsNaN(value) || float.IsInfinity(value)))
-                return new DensityTimeline(selection, result.Duration, null, "Density segments are invalid.");
-            return new DensityTimeline(selection, result.Duration, segments, null);
-        }
-        catch (Exception error) when (error is IOException or NotSupportedException or FormatException or Newtonsoft.Json.JsonException)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            return new DensityTimeline(selection, null, null, error.Message);
-        }
-    }
+    public static async Task<DensityTimeline> AnalyzeAsync(
+        BeatmapLevelsModel model, BeatmapKey key, int segmentCount, CancellationToken cancellationToken = default)
+        => (await MapAnalysisApi.AnalyzeAsync(model, key, MapMetrics.Timeline, segmentCount, cancellationToken)
+            .ConfigureAwait(false)).Timeline!;
 }

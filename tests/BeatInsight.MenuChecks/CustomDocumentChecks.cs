@@ -39,6 +39,31 @@ static class CustomDocumentChecks
         const string audio="""{"songFrequency":44100,"bpmData":[{"si":0,"ei":529200,"sb":0,"eb":24}]}""";
         var v4Map=LocalMap.LoadDocuments(MapDocuments.Custom(v4Info,v4,audio,12),"Standard","Expert",AnalysisFeatures.Average|AnalysisFeatures.Density);
         check(v4Map.Input.Duration==12&&v4Map.Input.Notes.Single().Time==1,"Custom v4 reads captured AudioData and duration without opening either path");
+        const string segmentedMap="""{"version":"3.3.0","colorNotes":[{"b":0,"c":0,"d":1},{"b":1,"c":0,"d":1},{"b":3,"c":0,"d":1},{"b":4,"c":1,"d":1},{"b":5,"c":0,"d":1}],"obstacles":[]}""";
+        var segmentedInfo=JObject.Parse(v4Info);
+        segmentedInfo["audio"]!["audioDataFilename"]!.Parent!.Remove();
+        var segmentedDocs=MapDocuments.Custom(segmentedInfo.ToString(),segmentedMap,null,3);
+        const AnalysisFeatures swings=AnalysisFeatures.Average|AnalysisFeatures.Peak|AnalysisFeatures.Median;
+        SelectedMapRequest Request(AnalysisFeatures features)=>new("test","Standard","Expert",3,"",
+            features:features,documents:segmentedDocs);
+        var one=SelectedMapAnalyzer.LoadSegmentedAsync(Request(swings),1,default).GetAwaiter().GetResult();
+        var whole=SelectedMapAnalyzer.Load(Request(swings));
+        var row=one.SwingSegments!.Single();
+        check(one.Duration==3&&Math.Abs(row.AverageLeft-whole.Corrected.LeftAverage)<1e-6&&row.PeakLeft==whole.Corrected.LeftPeak
+            &&row.MedianLeft==whole.MedianLeft&&one.Corrected.Segments.Length==0,"One swing segment matches the menu for in-song notes without requesting density");
+        var two=SelectedMapAnalyzer.LoadSegmentedAsync(Request(swings|AnalysisFeatures.Density),2,default).GetAwaiter().GetResult();
+        check(two.SwingSegments!.Length==2&&two.SwingSegments[0].AverageLeft==1.5&&two.SwingSegments[0].MedianLeft==1.5
+            &&two.SwingSegments[0].PeakLeft==2&&two.SwingSegments[0].PeakRight==0
+            &&two.SwingSegments[1].PeakLeft==1&&two.SwingSegments[1].PeakRight==1,"Swings on a segment boundary go into the earlier segment and are counted per hand");
+        check(two.Corrected.Segments.SequenceEqual(new[]{2f,2f/1.5f})&&two.Corrected.Colors.Length==0,"Segmented density uses original event times without computing colors");
+        foreach(int count in new[]{1,90,360})
+        {
+            var density=SelectedMapAnalyzer.LoadSegmentedAsync(Request(AnalysisFeatures.Density),count,default).GetAwaiter().GetResult();
+            check(density.Corrected.Segments.Length==count&&density.SwingSegments==null,"Density-only request returns the requested resolution");
+            if(count==90)check(density.Corrected.Segments.SequenceEqual(SelectedMapAnalyzer.Load(Request(AnalysisFeatures.Density)).Corrected.Segments),
+                "90-segment density preserves the menu series");
+        }
+
         bool audioMissing=false;try{LocalMap.LoadDocuments(MapDocuments.Custom(v4Info,v4,null,12),"Standard","Expert",AnalysisFeatures.Average);}catch(NotSupportedException){audioMissing=true;}
         check(audioMissing,"Missing captured v4 AudioData cannot fall back to disk");
     }

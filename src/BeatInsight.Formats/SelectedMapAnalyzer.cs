@@ -52,6 +52,7 @@ public sealed class SelectedMapAnalysis
     public string BeatmapSha256 {get;set;}="";
     public string MapVersion {get;set;}="";
     public float Duration {get;set;}
+    public SwingSegmentStatistics[]? SwingSegments {get;set;}
     public AnalysisResult Compatible {get;set;}=new AnalysisResult();
     public AnalysisResult Corrected {get;set;}=new AnalysisResult();
     public double MedianLeft {get;set;}
@@ -79,6 +80,15 @@ public static class SelectedMapAnalyzer
         =>Task.Run(()=>Load(request,token),token);
 
     public static SelectedMapAnalysis Load(SelectedMapRequest request,CancellationToken token=default)
+        => Load(request, token, 0);
+
+    public static Task<SelectedMapAnalysis> LoadSegmentedAsync(SelectedMapRequest request, int segmentCount, CancellationToken token)
+    {
+        if (segmentCount < 1 || segmentCount > 360) throw new ArgumentOutOfRangeException(nameof(segmentCount));
+        return Task.Run(() => Load(request, token, segmentCount), token);
+    }
+
+    static SelectedMapAnalysis Load(SelectedMapRequest request, CancellationToken token, int segmentCount)
     {
         token.ThrowIfCancellationRequested();
         if(request.UnavailableReason!=null)throw new NotSupportedException(request.UnavailableReason);
@@ -112,7 +122,7 @@ public static class SelectedMapAnalyzer
                 map=ReadMap(features&~AnalysisFeatures.Squats,includeSwingWindowWalls:false);
                 if(Has(AnalysisFeatures.Squats))wallFailure=e.Message;
             }
-            catch(NotSupportedException notesError) when(Has(AnalysisFeatures.Squats)||Has(AnalysisFeatures.Density))
+            catch(NotSupportedException notesError) when(Has(AnalysisFeatures.Squats)||Has(AnalysisFeatures.Density)||segmentCount>0&&Has(AnalysisFeatures.OwnDeaths))
             {
                 token.ThrowIfCancellationRequested();
                 // Keep a separately validated wall result; never project unsupported notes.
@@ -137,8 +147,11 @@ public static class SelectedMapAnalyzer
         token.ThrowIfCancellationRequested();
         // Legacy positions must stay on the compatible sequence. The UI gets
         // explicit DeathMarkers, never legacy indices projected onto corrected notes.
+        var swingFeatures=features&(AnalysisFeatures.Average|AnalysisFeatures.Peak|AnalysisFeatures.Median);
+        var correctedFeatures=features&~AnalysisFeatures.ImportedDeaths;
+        if(segmentCount>0)correctedFeatures&=~swingFeatures;
         var corrected=noteFailure==null&&(features&(AnalysisFeatures.Average|AnalysisFeatures.Peak|AnalysisFeatures.Median|AnalysisFeatures.FirstNotes|AnalysisFeatures.Density))!=0
-            ?CompatibleAnalysis.Analyze(map.Input,reproduceKnownDefects:false,features:features&~AnalysisFeatures.ImportedDeaths):new AnalysisResult();
+            ?CompatibleAnalysis.Analyze(map.Input,reproduceKnownDefects:false,history:null,features:correctedFeatures,segmentCount:segmentCount==0?90:segmentCount,includeColors:segmentCount==0):new AnalysisResult();
         token.ThrowIfCancellationRequested();
         bool independentDensity=false;
         if(noteFailure!=null&&Has(AnalysisFeatures.Density))
@@ -146,7 +159,7 @@ public static class SelectedMapAnalyzer
             try
             {
                 var density=ReadMap(AnalysisFeatures.Density,includeSwingWindowWalls:false);
-                corrected=CompatibleAnalysis.Analyze(density.Input,reproduceKnownDefects:false,features:AnalysisFeatures.Density);
+                corrected=CompatibleAnalysis.Analyze(density.Input,reproduceKnownDefects:false,history:null,features:AnalysisFeatures.Density,segmentCount:segmentCount==0?90:segmentCount,includeColors:segmentCount==0);
                 independentDensity=true;
             }
             catch(NotSupportedException e){densityFailure=e.Message;}
@@ -163,11 +176,14 @@ public static class SelectedMapAnalyzer
         int? squats=null;string? squatError=wallFailure;
         token.ThrowIfCancellationRequested();
         if(Has(AnalysisFeatures.Squats)&&wallFailure==null)try {squats=WallAlertAdapter.CountCancelable(map.SquatJson??map.Json,map.Bpm,token,map.MappingExtensions,map.NoodleExtensions,request.PreserveExtendedWallLayers);}catch(Exception e)when(e is not OperationCanceledException){squatError=e.Message;}
-        if(noteFailure!=null&&!squats.HasValue&&!independentDensity)throw new NotSupportedException("Note analysis unavailable: "+noteFailure+"; squat analysis unavailable: "+squatError+"; density unavailable: "+densityFailure);
+        if(noteFailure!=null&&!squats.HasValue&&!independentDensity&&segmentCount==0)throw new NotSupportedException("Note analysis unavailable: "+noteFailure+"; squat analysis unavailable: "+squatError+"; density unavailable: "+densityFailure);
         token.ThrowIfCancellationRequested();
-        return new SelectedMapAnalysis {TimingPolicy=request.TimingPolicy,JumpSettings=request.JumpSettings,Features=features,MapKey=key,BeatmapSha256=hash,MapVersion=map.Version,Duration=map.Input.Duration,
-            Compatible=compatible,Corrected=corrected,MedianLeft=Has(AnalysisFeatures.Median)?WindowStatistics.ActiveWindowMedian(corrected.LeftBins):0,
-            MedianRight=Has(AnalysisFeatures.Median)?WindowStatistics.ActiveWindowMedian(corrected.RightBins):0,HasLeftNote=Has(AnalysisFeatures.FirstNotes)&&map.Input.Notes.Any(n=>n.Color==0&&!n.IsFake),
+        float duration=request.Documents?.DurationSeconds??map.Input.Duration;
+        var swingSegments=segmentCount>0&&noteFailure==null&&swingFeatures!=0&&float.IsFinite(duration)&&duration>0
+            ? SwingSegmentStatistics.Calculate(map.Input.Notes,duration,segmentCount,swingFeatures,token) : null;
+        return new SelectedMapAnalysis {SwingSegments=swingSegments,TimingPolicy=request.TimingPolicy,JumpSettings=request.JumpSettings,Features=features,MapKey=key,BeatmapSha256=hash,MapVersion=map.Version,Duration=segmentCount>0?duration:map.Input.Duration,
+            Compatible=compatible,Corrected=corrected,MedianLeft=segmentCount==0&&Has(AnalysisFeatures.Median)?WindowStatistics.ActiveWindowMedian(corrected.LeftBins):0,
+            MedianRight=segmentCount==0&&Has(AnalysisFeatures.Median)?WindowStatistics.ActiveWindowMedian(corrected.RightBins):0,HasLeftNote=Has(AnalysisFeatures.FirstNotes)&&map.Input.Notes.Any(n=>n.Color==0&&!n.IsFake),
             HasRightNote=Has(AnalysisFeatures.FirstNotes)&&map.Input.Notes.Any(n=>n.Color==1&&!n.IsFake),FirstLeftNote=Has(AnalysisFeatures.FirstNotes)?map.Input.Notes.FirstOrDefault(n=>n.Color==0&&!n.IsFake):null,FirstRightNote=Has(AnalysisFeatures.FirstNotes)?map.Input.Notes.FirstOrDefault(n=>n.Color==1&&!n.IsFake):null,
             SquatCount=squats,SquatError=squatError,NoteError=noteFailure,IndependentDensity=independentDensity,DensityError=densityFailure,LegacyHistoryStatus=legacyStatus,OwnHistoryStatus=own.Status,DeathMarkers=markers};
     }
