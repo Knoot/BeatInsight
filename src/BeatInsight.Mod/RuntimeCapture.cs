@@ -43,8 +43,9 @@ internal static class RuntimeCapture
             (typeof(GameplayModifiers).Assembly.Location,"C45267116BB2AE61104E994AC24E9A86378055A3FEDB62B6872EEE51C2FA8C7C")})
 #endif
         {
+            using var stream=File.OpenRead(pair.Item1);
             using var hash=SHA256.Create();
-            string actual=BitConverter.ToString(hash.ComputeHash(File.ReadAllBytes(pair.Item1))).Replace("-","");
+            string actual=BitConverter.ToString(hash.ComputeHash(stream)).Replace("-","");
             if(actual!=pair.Item2)throw new InvalidOperationException("Unsupported game assembly: "+Path.GetFileName(pair.Item1));
         }
         Plugin.Log.Info("Verified Beat Saber "+LocalMap.GameVersion+"; analysis profile "+LocalMap.AnalysisProfileVersion);
