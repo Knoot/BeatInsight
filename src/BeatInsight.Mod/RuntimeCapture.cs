@@ -13,7 +13,7 @@ internal static class RuntimeCapture
 {
     sealed class Session
     {
-        public StandardLevelScenesTransitionSetupDataSO Setup=null!;
+        public WeakReference<StandardLevelScenesTransitionSetupDataSO> Setup=null!;
         public DeathAttempt Attempt=null!;
         public long DiagnosticId;
     }
@@ -83,10 +83,11 @@ internal static class RuntimeCapture
         fingerprint=new AttemptFingerprint(mapKey);
         bool practice=setup.practiceSettings!=null;
         RuntimeDiagnostics.BeginAttempt(mapKey,new{practice,recordDeaths=Plugin.Config.RecordDeaths,modifiers,leftHanded=playerSettings.leftHanded});
+        var setupReference=new WeakReference<StandardLevelScenesTransitionSetupDataSO>(setup);
         createSession=()=> {
             var attempt=new DeathAttempt(mapKey,modifiers,practice,fingerprint?.Hash);
             if(!Plugin.Config.RecordDeaths)attempt.SuppressRecording();
-            return new Session {Setup=setup,Attempt=attempt,DiagnosticId=RuntimeDiagnostics.AttemptId};
+            return new Session {Setup=setupReference,Attempt=attempt,DiagnosticId=RuntimeDiagnostics.AttemptId};
         };
         current=createSession();
         Plugin.Log.Debug("Death capture started: "+mapKey+"; practice="+practice);
@@ -197,7 +198,7 @@ internal static class RuntimeCapture
 
     internal static void Finish(StandardLevelScenesTransitionSetupDataSO setup,LevelCompletionResults results)
     {
-        if(!enabled||current==null||!ReferenceEquals(current.Setup,setup))return;
+        if(!enabled||current==null||!current.Setup.TryGetTarget(out var activeSetup)||!ReferenceEquals(activeSetup,setup))return;
         if(finishedResults.TryGetValue(results,out _))return;
         if(!Plugin.Config.RecordDeaths)SuppressRecording();
         finishedResults.Add(results,new object());

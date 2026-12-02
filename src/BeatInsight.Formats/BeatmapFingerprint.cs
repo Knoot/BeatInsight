@@ -30,17 +30,17 @@ public sealed class AttemptFingerprint
 {
     public string MapKey {get;}
     public string? Hash {get;private set;}
-    object? source;
+    WeakReference<object>? source;
     public AttemptFingerprint(string mapKey)=>MapKey=mapKey;
     public void Invalidate(){source=null;Hash=null;}
     public bool Prepare(string mapKey,object loadedSource,Func<string> readJson)
     {
         if(mapKey!=MapKey)return false;
         if(loadedSource==null)throw new ArgumentNullException(nameof(loadedSource));
-        if(ReferenceEquals(source,loadedSource)&&Hash!=null)return true;
+        if(source!=null&&source.TryGetTarget(out var cached)&&ReferenceEquals(cached,loadedSource)&&Hash!=null)return true;
         // A changed source or a failed read must never reuse the old hash.
         Invalidate();
         string hash=BeatmapFingerprint.Compute(readJson());
-        source=loadedSource;Hash=hash;return true;
+        source=new WeakReference<object>(loadedSource);Hash=hash;return true;
     }
 }
