@@ -163,15 +163,8 @@ public static class MenuAnalysis
             DifficultyChanged(active);
     }
 
-    static async Task<SelectedMapAnalysis> LoadAsync(MenuSelection selection,CancellationToken token)
-    {
-        var snapshot=await GameMapDocuments.CaptureAsync(selection,token,menuDiagnostics:true).ConfigureAwait(false);
-        // Returning to the menu can race with our background death write. Await
-        // the already queued write before opening history; never block Unity.
-        if((selection.Features&AnalysisFeatures.OwnDeaths)!=0)await RuntimeCapture.PendingHistoryWrites().ConfigureAwait(false);
-        token.ThrowIfCancellationRequested();
-        return await SelectedMapAnalyzer.LoadAsync(snapshot,token).ConfigureAwait(false);
-    }
+    static Task<SelectedMapAnalysis> LoadAsync(MenuSelection selection,CancellationToken token)
+        =>GameMapDocuments.AnalyzeAsync(selection,token);
 
     static async void Observe(Task task)
     {

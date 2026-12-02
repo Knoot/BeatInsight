@@ -10,7 +10,27 @@ namespace BeatInsight.Mod;
 
 internal static class GameMapDocuments
 {
-    internal static async Task<SelectedMapRequest> CaptureAsync(MenuSelection selection, CancellationToken token, bool menuDiagnostics = false, bool requireDuration = false)
+    static readonly SemaphoreSlim AnalysisSlot = new SemaphoreSlim(1);
+
+    internal static async Task<SelectedMapAnalysis> AnalyzeAsync(
+        MenuSelection selection, CancellationToken token, int segmentCount = 0)
+    {
+        await AnalysisSlot.WaitAsync(token).ConfigureAwait(false);
+        try
+        {
+            var request = await CaptureAsync(selection, token, menuDiagnostics: segmentCount == 0,
+                requireDuration: segmentCount != 0).ConfigureAwait(false);
+            if ((selection.Features & AnalysisFeatures.OwnDeaths) != 0)
+                await RuntimeCapture.PendingHistoryWrites().ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+            return segmentCount == 0
+                ? await SelectedMapAnalyzer.LoadAsync(request, token).ConfigureAwait(false)
+                : await SelectedMapAnalyzer.LoadSegmentedAsync(request, segmentCount, token).ConfigureAwait(false);
+        }
+        finally {AnalysisSlot.Release();}
+    }
+
+    static async Task<SelectedMapRequest> CaptureAsync(MenuSelection selection, CancellationToken token, bool menuDiagnostics = false, bool requireDuration = false)
     {
         var result=await UnityMainThreadTaskScheduler.Factory.StartNew(()=> {
             token.ThrowIfCancellationRequested();

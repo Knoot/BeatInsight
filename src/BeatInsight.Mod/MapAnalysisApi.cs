@@ -149,10 +149,7 @@ public static class MapAnalysisApi
 
         try
         {
-            var request = await GameMapDocuments.CaptureAsync(selection, cancellationToken, requireDuration: true).ConfigureAwait(false);
-            if ((features & AnalysisFeatures.OwnDeaths) != 0)
-                await RuntimeCapture.PendingHistoryWrites().ConfigureAwait(false);
-            var result = await SelectedMapAnalyzer.LoadSegmentedAsync(request, segmentCount, cancellationToken).ConfigureAwait(false);
+            var result = await GameMapDocuments.AnalyzeAsync(selection, cancellationToken, segmentCount).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             return new MapMetricsSnapshot(selection, metrics, segmentCount, result, null);
         }
