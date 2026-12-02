@@ -126,7 +126,8 @@ public sealed class MenuUI:MonoBehaviour
     {
         var old=current;current=null;
         if(old==null)return;
-        old.Restore();old.gameObject.SetActive(false);Destroy(old.gameObject);
+        try {old.Restore();}
+        finally {DeactivateAndDestroy(old);}
     }
 
     MenuMeshGraphic Graphic(string name,float height)
@@ -461,21 +462,48 @@ public sealed class MenuUI:MonoBehaviour
         ShowGraph();
     }
 
+    static void DeactivateAndDestroy(Component component)
+    {
+        if(component==null)return;
+        var target=component.gameObject;
+        try {target.SetActive(false);}
+        finally {if(target!=null)Destroy(target);}
+    }
+
+    static void RestoreSafely(Action restore)
+    {
+        try {restore();}
+        catch(Exception error){Plugin.Log.Error("Menu cleanup failed: "+error);}
+    }
+
     void Restore()
     {
         Canvas.willRenderCanvases-=PositionFooter;
-        // Remove the timeline and its hover regions together.
-        if(graph!=null){graph.gameObject.SetActive(false);Destroy(graph.gameObject);graph=null!;}
-        foreach(var item in shifted)if(item.Key!=null&&item.Key.anchoredPosition==item.Value.Applied)item.Key.anchoredPosition=item.Value.Original;
-        shifted.Clear();
-        data=new MenuRenderData();hints.Clear();layoutScratch.Clear();
 #if BEATINSIGHT_GAME_1_44_1
         playerModel=null;paletteDirty=false;
 #else
-        if(colors!=null)colors.didChangeOverrideSettingsEvent-=PaletteChanged;
-        if(environments!=null)environments.didChangeOverrideSettingsEvent-=PaletteChanged;
+        if(colors!=null)RestoreSafely(()=>colors.didChangeOverrideSettingsEvent-=PaletteChanged);
+        if(environments!=null)RestoreSafely(()=>environments.didChangeOverrideSettingsEvent-=PaletteChanged);
 #endif
         colors=null;environments=null;
+
+        var oldGraph=graph;
+        graph=null!;
+        RestoreSafely(()=>DeactivateAndDestroy(oldGraph));
+        foreach(var item in shifted)
+        {
+            RestoreSafely(()=> {
+                if(item.Key!=null&&item.Key.anchoredPosition==item.Value.Applied)
+                    item.Key.anchoredPosition=item.Value.Original;
+            });
+        }
+        shifted.Clear();
+        data=new MenuRenderData();hints.Clear();layoutScratch.Clear();
     }
-    void OnDestroy(){Restore();if(ReferenceEquals(current,this))current=null;}
+
+    void OnDestroy()
+    {
+        if(ReferenceEquals(current,this))current=null;
+        Restore();
+    }
 }
