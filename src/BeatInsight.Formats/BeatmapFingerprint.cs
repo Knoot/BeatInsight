@@ -10,8 +10,18 @@ public static class BeatmapFingerprint
     public static string Compute(string json)
     {
         if(string.IsNullOrWhiteSpace(json))throw new ArgumentException("Beatmap JSON is empty",nameof(json));
-        using var sha=SHA256.Create();
-        return BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(json))).Replace("-","");
+        using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var encoder=Encoding.UTF8.GetEncoder();
+        Span<byte> buffer=stackalloc byte[4096];
+        ReadOnlySpan<char> remaining=json.AsSpan();
+        bool complete;
+        do
+        {
+            encoder.Convert(remaining,buffer,flush:true,out int charsUsed,out int bytesUsed,out complete);
+            hash.AppendData(buffer.Slice(0,bytesUsed));
+            remaining=remaining.Slice(charsUsed);
+        } while(!complete);
+        return BitConverter.ToString(hash.GetHashAndReset()).Replace("-","");
     }
 }
 

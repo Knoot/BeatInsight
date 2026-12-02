@@ -6,6 +6,11 @@ static class CustomDocumentChecks
 {
     internal static void Run(Action<bool,string> check)
     {
+        foreach(string value in new[]{"{}",new string('a',4095)+"\U0001F3B5",new string('a',4095)+"\uD800",new string('ÿ',10000)})
+        {
+            var expected=Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(value)));
+            check(BeatmapFingerprint.Compute(value)==expected,"Chunked hash preserves UTF-8 bytes at buffer boundaries");
+        }
         const string map="""{"version":"3.3.0","colorNotes":[{"b":2,"c":0,"d":1},{"b":4,"c":1,"d":8}],"obstacles":[]}""";
         foreach(bool old in new[]{true,false})
         {

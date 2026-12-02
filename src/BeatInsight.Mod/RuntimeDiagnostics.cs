@@ -134,7 +134,9 @@ internal static class RuntimeDiagnostics
         if(!CanRecord||!identified.Add(assembly))return;
         try
         {
-            using var sha=SHA256.Create();string hash=BitConverter.ToString(sha.ComputeHash(File.ReadAllBytes(assembly.Location))).Replace("-","");
+            using var stream=File.OpenRead(assembly.Location);
+            using var sha=SHA256.Create();
+            string hash=BitConverter.ToString(sha.ComputeHash(stream)).Replace("-","");
             Record("assembly",new{name=assembly.GetName().Name,version=assembly.GetName().Version?.ToString(),sha256=hash});
         }
         catch(Exception e){Record("assembly.unavailable",new{name=assembly.GetName().Name,error=e.GetType().Name});}
