@@ -187,26 +187,36 @@ public sealed class MenuUI:MonoBehaviour
         float right=widthReference!=null?Bounds(widthReference).max.x:parent.rect.xMax;
         float width=Mathf.Max(1,right-left);
         float scale=width/MenuDrawing.Width;
-        var nativeRows=stats.parent.Cast<Transform>().Where(t=>t.gameObject.activeInHierarchy&&(t==stats||t.name.StartsWith(stats.name+"(",StringComparison.Ordinal)))
-            .OfType<RectTransform>().ToArray();
-        var rows=nativeRows.Select(Bounds).OrderByDescending(b=>b.max.y).ToArray();
-        float rowHeight=rows.Length>1?rows[0].max.y-rows[1].max.y:4;
-        if(rowHeight<=0||rowHeight>6)rowHeight=4;
-        // reference implementation renames its clone to CustomParamsPanel. It can appear after
-        // activation and its occupied cells can extend outside the root rect.
-        var occupied=nativeRows.Concat(stats.parent.Cast<Transform>()
-            .Where(t=>t.gameObject.activeInHierarchy&&t.name=="CustomParamsPanel").OfType<RectTransform>());
+        float highest=float.NegativeInfinity,secondHighest=float.NegativeInfinity;
         float bottom=float.PositiveInfinity;
-        foreach(var row in occupied)
+        string nativeRowPrefix=stats.name+"(";
+        var nativeParent=stats.parent;
+        for(int i=0;i<nativeParent.childCount;i++)
         {
-            layoutScratch.Clear();row.GetComponentsInChildren(false,layoutScratch);
+            if(nativeParent.GetChild(i) is not RectTransform row||!row.gameObject.activeInHierarchy)continue;
+            string name=row.name;
+            bool native=row==stats||name.StartsWith(nativeRowPrefix,StringComparison.Ordinal);
+            if(native)
+            {
+                float y=Bounds(row).max.y;
+                if(y>highest){secondHighest=highest;highest=y;}
+                else if(y>secondHighest)secondHighest=y;
+            }
+            // Another stats provider can add its row after activation.
+            if(!native&&name!="CustomParamsPanel")continue;
+            layoutScratch.Clear();
+            row.GetComponentsInChildren(false,layoutScratch);
             foreach(var rect in layoutScratch)bottom=Mathf.Min(bottom,Bounds(rect).min.y);
         }
+        float rowHeight=float.IsNegativeInfinity(secondHighest)?4:highest-secondHighest;
+        if(rowHeight<=0||rowHeight>6)rowHeight=4;
         layoutScratch.Clear();
         if(float.IsPositiveInfinity(bottom))return;
         float top=bottom+Mathf.Max(0,stats.rect.height-rowHeight);
-        rowContainer.anchoredPosition=new Vector2(left,top);
-        rowContainer.sizeDelta=new Vector2(width,rowHeight);
+        var rowPosition=new Vector2(left,top);
+        if(rowContainer.anchoredPosition!=rowPosition)rowContainer.anchoredPosition=rowPosition;
+        var rowSize=new Vector2(width,rowHeight);
+        if(rowContainer.sizeDelta!=rowSize)rowContainer.sizeDelta=rowSize;
         var element=panel.GetComponent<LayoutElement>();element.minHeight=element.preferredHeight=rowHeight;
         element.minWidth=0;element.preferredWidth=width;
         panel.rectTransform.SetSizeWithCurrentAnchors(RectTransform.Axis.Horizontal,width);
