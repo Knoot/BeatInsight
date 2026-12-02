@@ -40,13 +40,15 @@ internal static class MenuIcons
         using var bytes=new MemoryStream();stream.CopyTo(bytes);
         // Decode on Unity's thread, without depending on removed BSML loaders.
         var texture=new Texture2D(2,2,TextureFormat.RGBA32,false);
-        Sprite sprite;
+        Sprite? sprite=null;
         try
         {
             if(!ImageConversion.LoadImage(texture,bytes.ToArray(),false))throw new InvalidDataException("Invalid menu icon: "+name);
             sprite=Sprite.Create(texture,new Rect(0,0,texture.width,texture.height),new Vector2(.5f,.5f),100);
+            // Keep pixels readable through sprite creation for tight mesh generation.
+            texture.Apply(updateMipmaps:false,makeNoLongerReadable:true);
         }
-        catch {UnityEngine.Object.Destroy(texture);throw;}
+        catch {if(sprite!=null)UnityEngine.Object.Destroy(sprite);UnityEngine.Object.Destroy(texture);throw;}
         sprites[name]=(sprite,sprite.texture);return sprite;
     }
 }
