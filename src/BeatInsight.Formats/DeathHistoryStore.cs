@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using BeatInsight.Core;
@@ -19,11 +20,19 @@ public static class DeathHistoryStore
     public const string FileName = "BeatInsight.Deaths.json";
     static readonly object WriteLock = new object();
     public static DeathHistoryReadResult Read(string path)
+        => Read(path,null,CancellationToken.None);
+
+    internal static DeathHistoryReadResult Read(string path,string? mapKey,CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
         if (!System.IO.File.Exists(path)) return new DeathHistoryReadResult {Status="source-missing"};
         try {
             var records=new List<DeathRecord>();
-            string status=Validate(ReadDocument(path),records);
+            string status;
+            if(mapKey!=null&&TryReadSelected(path,mapKey,token,records,out status))
+                return new DeathHistoryReadResult {Status=status,Records=status=="available"?records:new List<DeathRecord>()};
+            records.Clear();
+            status=Validate(ReadDocument(path,token),records,mapKey,token);
             return new DeathHistoryReadResult {Status=status,Records=status=="available"?records:new List<DeathRecord>()};
         } catch(Exception e) when(e is JsonException || e is FormatException || e is InvalidCastException || e is OverflowException) {
             return new DeathHistoryReadResult {Status="invalid-data"};
@@ -32,35 +41,78 @@ public static class DeathHistoryStore
         }
     }
 
-    static JObject ReadDocument(string path)
+    static StreamReader OpenSnapshot(string path)
+        =>new StreamReader(new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete));
+
+    static JObject ReadDocument(string path,CancellationToken token=default)
     {
-        using var stream=System.IO.File.OpenText(path);
-        using var reader=new JsonTextReader(stream);
-        var root=JObject.Load(reader);
-        while(reader.Read()) { } // Reject unexpected trailing JSON.
-        return root;
+        using var stream=OpenSnapshot(path);
+        return CancellationJson.Read(stream,token);
     }
 
-    static string Validate(JObject root,List<DeathRecord>? records)
+    // The writer's ordinary schema/order can be read one entry at a time.
+    // Other layouts use the compatibility reader, including duplicate properties.
+    static bool TryReadSelected(string path,string mapKey,CancellationToken token,List<DeathRecord> records,out string status)
     {
-        if((int?)root["schemaVersion"]!=1) return "unsupported-schema";
-        if(root["deaths"] is not JArray entries) return "invalid-data";
-        foreach(var entry in entries) {
-            if(entry is not JObject item || item.GetValue("MapKey",StringComparison.OrdinalIgnoreCase)?.Type!=JTokenType.String ||
-                item.GetValue("SongTimeSeconds",StringComparison.OrdinalIgnoreCase)?.Type is not (JTokenType.Float or JTokenType.Integer))
-                return "invalid-data";
-            var record=item.ToObject<DeathRecord>()!;
-            // Older schemas used provider-prefixed mask field names. Keep
-            // their unique integer *Param value without embedding a vendor name.
-            if(record.Modifiers!=null&&record.Modifiers.LegacyParam==null&&
-                item.GetValue("Modifiers",StringComparison.OrdinalIgnoreCase) is JObject modifiers)
-            {
-                var masks=modifiers.Properties().Where(p=>p.Name.EndsWith("Param",StringComparison.OrdinalIgnoreCase)&&p.Value.Type==JTokenType.Integer).ToArray();
-                if(masks.Length==1)record.Modifiers.LegacyParam=masks[0].Value.Value<int>();
-            }
-            records?.Add(record);
+        status="invalid-data";
+        using var stream=OpenSnapshot(path);
+        using var reader=BeatInsight.Internal.CancellationJson.OpenReader(stream,token);
+        bool ReadContent()
+        {
+            token.ThrowIfCancellationRequested();
+            while(reader.Read())if(reader.TokenType!=JsonToken.Comment)return true;
+            return false;
+        }
+        bool IsProperty(string name)=>reader.TokenType==JsonToken.PropertyName&&Equals(reader.Value,name);
+        if(!ReadContent()||reader.TokenType!=JsonToken.StartObject||
+            !ReadContent()||!IsProperty("schemaVersion")||!ReadContent()||
+            reader.TokenType!=JsonToken.Integer||!Equals(reader.Value,1L)||
+            !ReadContent()||!IsProperty("deaths")||!ReadContent()||reader.TokenType!=JsonToken.StartArray)
+            return false;
+
+        bool valid=true;
+        while(ReadContent()&&reader.TokenType!=JsonToken.EndArray)
+        {
+            var entry=JToken.ReadFrom(reader);
+            if(!valid)continue;
+            try {valid=TryReadRecord(entry,mapKey,records);}
+            catch(Exception error) when(error is JsonException or FormatException or InvalidCastException or OverflowException)
+            {valid=false;}
+        }
+        if(reader.TokenType!=JsonToken.EndArray||!ReadContent()||reader.TokenType!=JsonToken.EndObject)
+            return false;
+        if(ReadContent())throw new JsonReaderException("Unexpected trailing history content");
+        status=valid?"available":"invalid-data";
+        return true;
+    }
+
+    static string Validate(JObject root,List<DeathRecord>? records,string? mapKey=null,CancellationToken token=default)
+    {
+        if((int?)root["schemaVersion"]!=1)return "unsupported-schema";
+        if(root["deaths"] is not JArray entries)return "invalid-data";
+        foreach(var entry in entries)
+        {
+            token.ThrowIfCancellationRequested();
+            if(!TryReadRecord(entry,mapKey,records))return "invalid-data";
         }
         return "available";
+    }
+
+    static bool TryReadRecord(JToken entry,string? mapKey,List<DeathRecord>? records)
+    {
+        if(entry is not JObject item||item.GetValue("MapKey",StringComparison.OrdinalIgnoreCase)?.Type!=JTokenType.String||
+            item.GetValue("SongTimeSeconds",StringComparison.OrdinalIgnoreCase)?.Type is not (JTokenType.Float or JTokenType.Integer))
+            return false;
+        var record=item.ToObject<DeathRecord>()!;
+        // Preserve historical mask aliases, including validation on other maps.
+        if(record.Modifiers!=null&&record.Modifiers.LegacyParam==null&&
+            item.GetValue("Modifiers",StringComparison.OrdinalIgnoreCase) is JObject modifiers)
+        {
+            var masks=modifiers.Properties().Where(p=>p.Name.EndsWith("Param",StringComparison.OrdinalIgnoreCase)&&p.Value.Type==JTokenType.Integer).ToArray();
+            if(masks.Length==1)record.Modifiers.LegacyParam=masks[0].Value.Value<int>();
+        }
+        if(mapKey==null||record.MapKey==mapKey)records?.Add(record);
+        return true;
     }
 
     // Explicit own-history write API. Never called by import or by the long map comparison.

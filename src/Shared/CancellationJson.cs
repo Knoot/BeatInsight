@@ -29,6 +29,9 @@ internal static class CancellationJson
         return result;
     }
 
+    internal static JsonTextReader OpenReader(TextReader source,CancellationToken token)
+        =>new JsonTextReader(new GuardedReader(source,token));
+
     // JsonTextReader fills its buffer through TextReader. Checking each fill
     // also interrupts huge strings/comments that contain no intermediate tokens.
     sealed class GuardedReader : TextReader

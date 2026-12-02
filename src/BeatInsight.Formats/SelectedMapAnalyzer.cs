@@ -138,10 +138,10 @@ public static class SelectedMapAnalyzer
         }
         token.ThrowIfCancellationRequested();
         string legacyStatus="not-requested";
-        var records=Has(AnalysisFeatures.ImportedDeaths)&&noteFailure==null&&!(map.HasNoodleGeometry||map.HasNoodleChains)?ReadLegacy(request.LegacyHistoryFile,key,out legacyStatus):new List<PlayRecord>();
+        var records=Has(AnalysisFeatures.ImportedDeaths)&&noteFailure==null&&!(map.HasNoodleGeometry||map.HasNoodleChains)?ReadLegacy(request.LegacyHistoryFile,key,token,out legacyStatus):new List<PlayRecord>();
         if(Has(AnalysisFeatures.ImportedDeaths)&&(map.HasNoodleGeometry||map.HasNoodleChains))legacyStatus="extension-positions-unverified";
         if(Has(AnalysisFeatures.ImportedDeaths)&&noteFailure!=null)legacyStatus="note-analysis-unavailable";
-        var own=!Has(AnalysisFeatures.OwnDeaths)||request.OwnHistoryFile==null?new DeathHistoryReadResult {Status="not-requested"}:DeathHistoryStore.Read(request.OwnHistoryFile);
+        var own=!Has(AnalysisFeatures.OwnDeaths)||request.OwnHistoryFile==null?new DeathHistoryReadResult {Status="not-requested"}:DeathHistoryStore.Read(request.OwnHistoryFile,key,token);
         token.ThrowIfCancellationRequested();
         var compatible=Has(AnalysisFeatures.Reference)?CompatibleAnalysis.Analyze(map.Input,history:records):new AnalysisResult();
         token.ThrowIfCancellationRequested();
@@ -188,16 +188,40 @@ public static class SelectedMapAnalyzer
             SquatCount=squats,SquatError=squatError,NoteError=noteFailure,IndependentDensity=independentDensity,DensityError=densityFailure,LegacyHistoryStatus=legacyStatus,OwnHistoryStatus=own.Status,DeathMarkers=markers};
     }
 
-    static List<PlayRecord> ReadLegacy(string? file,string key,out string status)
+    static List<PlayRecord> ReadLegacy(string? file,string key,CancellationToken token,out string status)
     {
         var empty=new List<PlayRecord>();
         if(file==null){status="not-requested";return empty;}
         if(!System.IO.File.Exists(file)){status="source-missing";return empty;}
         try
         {
-            var root=JsonConvert.DeserializeObject<Dictionary<string,List<PlayRecord>>>(System.IO.File.ReadAllText(file));
-            if(root==null){status="invalid-data";return empty;}
-            if(!root.TryGetValue(key,out var records)){status="key-absent";return empty;}
+            using var stream=System.IO.File.OpenText(file);
+            using var reader=BeatInsight.Internal.CancellationJson.OpenReader(stream,token);
+            bool ReadContent()
+            {
+                token.ThrowIfCancellationRequested();
+                while(reader.Read())if(reader.TokenType!=JsonToken.Comment)return true;
+                return false;
+            }
+            if(!ReadContent()||reader.TokenType!=JsonToken.StartObject){status="invalid-data";return empty;}
+            var serializer=JsonSerializer.CreateDefault();
+            List<PlayRecord>? records=null;
+            bool found=false;
+            while(ReadContent()&&reader.TokenType==JsonToken.PropertyName)
+            {
+                bool selected=Equals(reader.Value,key);
+                if(!ReadContent()){status="invalid-data";return empty;}
+                if(selected){records=serializer.Deserialize<List<PlayRecord>>(reader);found=true;}
+                else if(reader.TokenType!=JsonToken.Null)
+                {
+                    if(reader.TokenType!=JsonToken.StartArray){status="invalid-data";return empty;}
+                    while(ReadContent()&&reader.TokenType!=JsonToken.EndArray)
+                        serializer.Deserialize<PlayRecord>(reader);
+                    if(reader.TokenType!=JsonToken.EndArray){status="invalid-data";return empty;}
+                }
+            }
+            if(reader.TokenType!=JsonToken.EndObject||ReadContent()){status="invalid-data";return empty;}
+            if(!found){status="key-absent";return empty;}
             if(records==null||records.Any(r=>r==null)){status="invalid-data";return empty;}
             status="available";return records.Where(r=>r.IsPractice!=true).ToList();
         }
