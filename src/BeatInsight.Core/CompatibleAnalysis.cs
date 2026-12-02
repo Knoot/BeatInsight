@@ -96,15 +96,20 @@ public static class CompatibleAnalysis
         }
         return values;
     }
+    static readonly float[][] ColorStops = {
+        new[] {.5f,.5f,.5f,1f}, new[] {0f,1f,0f,1f}, new[] {1f,235f/255f,4f/255f,1f},
+        new[] {1f,128f/255f,0f,1f}, new[] {1f,0f,0f,1f}, new[] {1f,0f,1f,1f}, new[] {128f/255f,0f,128f/255f,1f}
+    };
+
     public static float[] Color(float value)
     {
-        float[][] stops = {
-            new[] {.5f,.5f,.5f,1f}, new[] {0f,1f,0f,1f}, new[] {1f,235f/255f,4f/255f,1f},
-            new[] {1f,128f/255f,0f,1f}, new[] {1f,0f,0f,1f}, new[] {1f,0f,1f,1f}, new[] {128f/255f,0f,128f/255f,1f}
-        };
-        if (value >= 15) return stops[6];
+        if (value >= 15) return (float[])ColorStops[6].Clone();
         int slot = Math.Max(0, (int)(value / 2.5f));
         float t = Math.Max(0, Math.Min(1, (value - slot * 2.5f) / 2.5f));
-        return stops[slot].Zip(stops[slot + 1], (a, b) => a + (b - a) * t).ToArray();
+        var from=ColorStops[slot];
+        var to=ColorStops[slot+1];
+        var color=new float[4];
+        for(int i=0;i<color.Length;i++)color[i]=from[i]+(to[i]-from[i])*t;
+        return color;
     }
 }
