@@ -168,7 +168,7 @@ public static class SelectedMapAnalyzer
         token.ThrowIfCancellationRequested();
         if(Has(AnalysisFeatures.OwnDeaths))
         {
-            hash=BeatmapFingerprint.Compute(map.Json);
+            hash=BeatmapFingerprint.Compute(map.Json,token);
         }
         token.ThrowIfCancellationRequested();
         var markers=(Has(AnalysisFeatures.ImportedDeaths)&&records.Count>0?DeathHistory.LegacyMarkers(records,map.Input):Array.Empty<DeathMarker>())

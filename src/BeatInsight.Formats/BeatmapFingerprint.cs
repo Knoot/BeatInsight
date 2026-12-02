@@ -1,13 +1,16 @@
 using System;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 
 namespace BeatInsight.Formats;
 
 public static class BeatmapFingerprint
 {
     // Hash decoded JSON identically in the menu and in the loaded game data.
-    public static string Compute(string json)
+    public static string Compute(string json)=>Compute(json,CancellationToken.None);
+
+    internal static string Compute(string json,CancellationToken token)
     {
         if(string.IsNullOrWhiteSpace(json))throw new ArgumentException("Beatmap JSON is empty",nameof(json));
         using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -17,6 +20,7 @@ public static class BeatmapFingerprint
         bool complete;
         do
         {
+            token.ThrowIfCancellationRequested();
             encoder.Convert(remaining,buffer,flush:true,out int charsUsed,out int bytesUsed,out complete);
             hash.AppendData(buffer.Slice(0,bytesUsed));
             remaining=remaining.Slice(charsUsed);

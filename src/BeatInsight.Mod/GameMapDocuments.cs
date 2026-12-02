@@ -21,13 +21,27 @@ internal static class GameMapDocuments
             var request = await CaptureAsync(selection, token, menuDiagnostics: segmentCount == 0,
                 requireDuration: segmentCount != 0).ConfigureAwait(false);
             if ((selection.Features & AnalysisFeatures.OwnDeaths) != 0)
-                await RuntimeCapture.PendingHistoryWrites().ConfigureAwait(false);
+                await WaitForHistoryAsync(token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             return segmentCount == 0
                 ? await SelectedMapAnalyzer.LoadAsync(request, token).ConfigureAwait(false)
                 : await SelectedMapAnalyzer.LoadSegmentedAsync(request, segmentCount, token).ConfigureAwait(false);
         }
         finally {AnalysisSlot.Release();}
+    }
+
+    static async Task WaitForHistoryAsync(CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var pending=RuntimeCapture.PendingHistoryWrites();
+        if(!pending.IsCompleted&&token.CanBeCanceled)
+        {
+            var canceled=new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            using var registration=token.Register(()=>canceled.TrySetResult(true));
+            await Task.WhenAny(pending,canceled.Task).ConfigureAwait(false);
+            token.ThrowIfCancellationRequested();
+        }
+        await pending.ConfigureAwait(false);
     }
 
     static async Task<SelectedMapRequest> CaptureAsync(MenuSelection selection, CancellationToken token, bool menuDiagnostics = false, bool requireDuration = false)
