@@ -98,11 +98,12 @@ public sealed class MenuMeshGraphic:MaskableGraphic
             vh.AddVert(vertex);
         }
         Vector3 Point(DrawPoint p)=>new Vector3(rect.xMin+p.X/MenuDrawing.Width*rect.width,rect.yMax-p.Y/drawingHeight*rect.height,0);
+        float blinkOpacity=blinking ? .3f+.7f*(.5f+.5f*Mathf.Cos(Time.unscaledTime*2*Mathf.PI)) : 1;
         foreach(var triangle in drawing.Triangles)
         {
             int start=vh.currentVertCount;var c=triangle.Color;var color=new Color(c.R,c.G,c.B,c.A);
             if(template!=null&&c.R==1&&c.G==1&&c.B==1)color=template.color;
-            float pulse=triangle.Blink ? .3f+.7f*(.5f+.5f*Mathf.Cos(Time.unscaledTime*2*Mathf.PI)) : 1;
+            float pulse=triangle.Blink ? blinkOpacity : 1;
             Color Opacity(float alpha)=>new Color(color.r,color.g,color.b,color.a*alpha*pulse);
             Vertex(Point(triangle.A),Opacity(triangle.AlphaA));Vertex(Point(triangle.B),Opacity(triangle.AlphaB));Vertex(Point(triangle.C),Opacity(triangle.AlphaC));
             vh.AddTriangle(start,start+1,start+2);
