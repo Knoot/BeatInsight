@@ -139,8 +139,17 @@ internal static class RuntimeCapture
             }
             catch(Exception e){Plugin.Log.Error("Could not capture zero energy time: "+e);}
         };
-        manager.levelFailedEvent+=failure;energy.gameEnergyDidReach0Event+=zeroEnergy;
         subscriptions.Add(manager,(failure,zeroEnergy,energy,clock,session.DiagnosticId));
+        try
+        {
+            manager.levelFailedEvent+=failure;
+            energy.gameEnergyDidReach0Event+=zeroEnergy;
+        }
+        catch
+        {
+            Detach(manager);
+            throw;
+        }
         RuntimeDiagnostics.Record("capture.attached",new{manager=RuntimeHelpers.GetHashCode(manager),hashKnown=fingerprint?.Hash!=null},session.DiagnosticId);
         Plugin.Log.Debug("Native failure observer attached.");
     }
@@ -163,14 +172,27 @@ internal static class RuntimeCapture
     internal static void Detach(StandardLevelGameplayManager manager)
     {
         if(!subscriptions.TryGetValue(manager,out var action))return;
+        subscriptions.Remove(manager);
+        try {manager.levelFailedEvent-=action.Failure;}
+        catch(Exception error){Plugin.Log.Error("Could not remove level-failure observer: "+error);}
+        try {action.Energy.gameEnergyDidReach0Event-=action.ZeroEnergy;}
+        catch(Exception error){Plugin.Log.Error("Could not remove zero-energy observer: "+error);}
         RuntimeDiagnostics.Record("capture.detached",new{manager=RuntimeHelpers.GetHashCode(manager)},action.DiagnosticId);
-        manager.levelFailedEvent-=action.Failure;action.Energy.gameEnergyDidReach0Event-=action.ZeroEnergy;subscriptions.Remove(manager);
     }
 
     static void DetachAll()
     {
-        foreach(var pair in subscriptions){RuntimeDiagnostics.Record("capture.detached",new{manager=RuntimeHelpers.GetHashCode(pair.Key)},pair.Value.DiagnosticId);pair.Key.levelFailedEvent-=pair.Value.Failure;pair.Value.Energy.gameEnergyDidReach0Event-=pair.Value.ZeroEnergy;}
-        subscriptions.Clear();
+        if(subscriptions.Count==0)return;
+        var managers=new List<StandardLevelGameplayManager>(subscriptions.Keys);
+        try
+        {
+            foreach(var manager in managers)
+            {
+                try {Detach(manager);}
+                catch(Exception error){Plugin.Log.Error("Could not complete capture cleanup: "+error);}
+            }
+        }
+        finally {subscriptions.Clear();}
     }
 
     internal static void Finish(StandardLevelScenesTransitionSetupDataSO setup,LevelCompletionResults results)

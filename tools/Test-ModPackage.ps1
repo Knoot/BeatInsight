@@ -281,9 +281,14 @@ try {
     $zeroEvent=$energyCounter.Events|Where-Object Name -eq 'gameEnergyDidReach0Event'
     if(!$zeroEvent -or $zeroEvent.EventType.FullName -ne 'System.Action' -or !$zeroEvent.AddMethod.IsPublic -or !$zeroEvent.RemoveMethod.IsPublic){throw 'Zero-energy observation contract changed.'}
     $capture=$plugin.Types|Where-Object FullName -eq 'BeatInsight.Mod.RuntimeCapture'
-    foreach($contract in @(@{method='Attach';call='add_gameEnergyDidReach0Event'},@{method='Detach';call='remove_gameEnergyDidReach0Event'},@{method='DetachAll';call='remove_gameEnergyDidReach0Event'})){
+    foreach($contract in @(@{method='Attach';call='add_gameEnergyDidReach0Event'},@{method='Detach';call='remove_gameEnergyDidReach0Event'})){
         $owner=$capture.Methods|Where-Object Name -eq $contract.method
         if(!($owner.Body.Instructions|Where-Object {$_.Operand -is [Mono.Cecil.MethodReference] -and $_.Operand.DeclaringType.FullName -eq 'GameEnergyCounter' -and $_.Operand.Name -eq $contract.call})){throw 'Zero-energy observer must be attached and removed with the gameplay manager.'}
+    }
+    $detachAll=$capture.Methods|Where-Object Name -eq 'DetachAll'
+    if(!($detachAll.Body.Instructions|Where-Object {$_.Operand -is [Mono.Cecil.MethodReference] -and
+        $_.Operand.DeclaringType.FullName -eq $capture.FullName -and $_.Operand.Name -eq 'Detach'})){
+        throw 'Bulk capture cleanup must use the same event removal path as gameplay teardown.'
     }
     $presenter=$plugin.Types|Where-Object FullName -eq 'BeatInsight.Mod.SquatWarningPresenter'
     $visited=[Collections.Generic.HashSet[string]]::new()
