@@ -1,0 +1,53 @@
+name: Bug report
+description: General errors, crashes, UI or performance problems.
+title: '[Bug] '
+body:
+  - type: input
+    id: game_version
+    attributes:
+      label: Beat Saber version
+      placeholder: "1.44.1"
+    validations:
+      required: true
+  - type: input
+    id: mod_version
+    attributes:
+      label: BeatInsight version
+      description: Enter the installed mod version.
+      placeholder: e.g. 0.4.1
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What happened?
+      description: Describe the issue.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: input
+    id: map
+    attributes:
+      label: Related map (optional)
+      description: BeatSaver link if the problem occurs on a particular map.
+    validations:
+      required: false
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Logs and additional evidence
+      description: Attach the relevant game log from Logs (BI-DIAG entries if available), screenshots, video or an
+        unpublished map ZIP if you have permission to share it. Remove sensitive information.
+    validations:
+      required: false

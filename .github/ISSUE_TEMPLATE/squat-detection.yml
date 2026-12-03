@@ -1,0 +1,101 @@
+name: Squat detection issue
+description: Incorrect squat count, missing or unexpected warnings, or warning timing.
+title: '[Squats] '
+body:
+  - type: input
+    id: game_version
+    attributes:
+      label: Beat Saber version
+      placeholder: "1.44.1"
+    validations:
+      required: true
+  - type: input
+    id: mod_version
+    attributes:
+      label: BeatInsight version
+      description: Enter the installed mod version.
+      placeholder: e.g. 0.4.1
+    validations:
+      required: true
+  - type: input
+    id: map
+    attributes:
+      label: BeatSaver link or map identification
+      description: Provide the BeatSaver URL for a published custom map. For an official map, enter the song and pack;
+        for an unpublished map, identify it here and attach the map ZIP below if you can share it.
+      placeholder: https://beatsaver.com/maps/...
+    validations:
+      required: true
+  - type: input
+    id: difficulty
+    attributes:
+      label: Characteristic / Difficulty
+      description: Enter the game mode and difficulty.
+      placeholder: Standard/Expert
+    validations:
+      required: true
+  - type: input
+    id: map_version
+    attributes:
+      label: Map version / hash
+      description: If known, especially if the map has been updated.
+    validations:
+      required: false
+  - type: textarea
+    id: requirements
+    attributes:
+      label: Map requirements and relevant modifiers
+      description: For example Noodle Extensions, Mapping Extensions, Chroma, song speed or practice mode. Include
+        any relevant settings.
+    validations:
+      required: false
+  - type: dropdown
+    id: affected
+    attributes:
+      label: Affected feature
+      options:
+      - Squat count in menu
+      - Missing warning
+      - Unexpected warning
+      - Warning timing
+      - Other
+      multiple: true
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: Describe the count, warning or timing you observed.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: Describe what should happen. Include expected count if known.
+    validations:
+      required: true
+  - type: input
+    id: time
+    attributes:
+      label: Affected song time / section
+      description: Give mm:ss or a range if known; especially useful for incorrect warnings.
+    validations:
+      required: false
+  - type: textarea
+    id: settings
+    attributes:
+      label: Squat warning settings
+      description: Warning style (DUCK / circles / disabled), configured lead time, song speed, practice start and
+        other relevant settings, if applicable.
+    validations:
+      required: false
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Logs and additional evidence
+      description: Attach the relevant game log from Logs (BI-DIAG entries if available), screenshots, video or an
+        unpublished map ZIP if you have permission to share it. Remove sensitive information.
+    validations:
+      required: false

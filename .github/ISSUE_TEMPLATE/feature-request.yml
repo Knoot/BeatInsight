@@ -1,0 +1,32 @@
+name: Feature request
+description: Suggest a new feature or improvement.
+title: '[Feature] '
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What would this improve?
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed improvement
+      description: Describe your idea.
+    validations:
+      required: true
+  - type: input
+    id: map
+    attributes:
+      label: Example map (optional)
+      description: BeatSaver link if it helps explain the request.
+    validations:
+      required: false
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Examples, screenshots, alternatives or related mods.
+    validations:
+      required: false
