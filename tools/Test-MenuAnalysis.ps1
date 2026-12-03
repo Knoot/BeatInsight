@@ -27,14 +27,15 @@ function Get-AvailableManifestCases([string]$Name){
     }
 }
 $cache=Get-BeatInsightSetting NuGetPackageRoot
+$checksPath=New-BeatInsightBuildPath 'menu-checks' (Join-Path $OutputDirectory '.checks')
 foreach($project in @('BeatInsight.Checks','BeatInsight.MenuChecks','BeatInsight.MemoryChecks')){
     $extra=@();if($project -eq 'BeatInsight.MenuChecks'){$extra=@('--','--preview',(Join-Path $OutputDirectory 'ui-preview.svg'))}
-    & dotnet run --project (Join-Path $workspace "tests/$project") --artifacts-path (Join-Path $OutputDirectory '.checks') "-p:RestoreSources=$cache" -p:NuGetAudit=false -p:UseAppHost=false @extra | Tee-Object -FilePath (Join-Path $OutputDirectory "$project.txt")
+    & dotnet run --project (Join-Path $workspace "tests/$project") --artifacts-path $checksPath "-p:RestoreSources=$cache" -p:NuGetAudit=false -p:UseAppHost=false @extra | Tee-Object -FilePath (Join-Path $OutputDirectory "$project.txt")
     if($LASTEXITCODE){throw "Checks failed: $project"}
 }
 & (Join-Path $PSScriptRoot 'Test-MapSelection.ps1') -OutputDirectory (Join-Path $OutputDirectory 'map-selection')
 & (Join-Path $PSScriptRoot 'Test-TestPlaylist.ps1') -OutputDirectory (Join-Path $OutputDirectory 'playlist')
-$artifacts=Join-Path $OutputDirectory '.oracle'
+$artifacts=New-BeatInsightBuildPath 'menu-oracle' (Join-Path $OutputDirectory '.oracle')
 & dotnet build (Join-Path $PSScriptRoot 'BeatInsight.Compare') --artifacts-path $artifacts --source $cache -p:NuGetAudit=false "-p:GameRoot=$GameRoot" --verbosity quiet
 if($LASTEXITCODE){throw 'Comparison build failed.'}
 & dotnet (Join-Path $artifacts 'bin/BeatInsight.Compare/debug/BeatInsight.Compare.dll') $GameRoot --check-legacy-format-routing (Join-Path $OutputDirectory 'legacy-format-routing.json')

@@ -5,6 +5,8 @@
     <MapsRoot></MapsRoot>
     <!-- Optional artifact root; the default is .local in this repository. -->
     <LocalArtifactsRoot></LocalArtifactsRoot>
+    <!-- Optional root for build outputs; unset preserves existing locations. -->
+    <LocalBuildRoot></LocalBuildRoot>
     <!-- Optional nonstandard cache; use a trailing directory separator for MSBuild. -->
     <NuGetPackageRoot Condition="'$(NuGetPackageRoot)' == ''"></NuGetPackageRoot>
     <!-- CecilPath is optional: the default uses the standard NuGet package cache. -->

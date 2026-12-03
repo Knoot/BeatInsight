@@ -21,7 +21,7 @@ $OutputDirectory=Resolve-BeatInsightOutputDirectory $OutputDirectory
 if (Test-Path -LiteralPath $OutputDirectory) { throw 'Choose a new output directory.' }
 & (Join-Path $PSScriptRoot 'Test-NotePrefabs.ps1') -GameRoot $GameRoot `
     -OutputDirectory $OutputDirectory -PythonDependencies $PythonDependencies
-$artifacts = Join-Path $OutputDirectory '.build'
+$artifacts = New-BeatInsightBuildPath 'note-scale' (Join-Path $OutputDirectory '.build')
 $cache = Get-BeatInsightSetting NuGetPackageRoot
 & dotnet build (Join-Path $PSScriptRoot 'BeatInsight.Compare') --artifacts-path $artifacts `
     --source $cache -p:NuGetAudit=false "-p:GameRoot=$GameRoot" --verbosity quiet

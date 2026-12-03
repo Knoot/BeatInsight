@@ -7,7 +7,7 @@ function Get-BeatInsightGameVersion([string]$GameRoot) {
 }
 function Get-BeatInsightSetting([string]$Name, [string]$ExplicitValue, [string]$ResolvedGameRoot) {
     if ($ExplicitValue) { return $ExplicitValue }
-    $environmentName = @{ LocalArtifactsRoot='BEATINSIGHT_LOCAL_ROOT'; GameRoot='BEATINSIGHT_GAME_ROOT'; MapsRoot='BEATINSIGHT_MAPS_ROOT'; CecilPath='BEATINSIGHT_CECIL_PATH'; NuGetPackageRoot='NUGET_PACKAGES'; ReferenceAnalysisAssembly='BEATINSIGHT_REFERENCE_ANALYSIS_ASSEMBLY'; ReferencePreviewAssembly='BEATINSIGHT_REFERENCE_PREVIEW_ASSEMBLY'; ReferenceUtilityAssembly='BEATINSIGHT_REFERENCE_UTILITY_ASSEMBLY' }[$Name]
+    $environmentName = @{ LocalArtifactsRoot='BEATINSIGHT_LOCAL_ROOT'; LocalBuildRoot='BEATINSIGHT_BUILD_ROOT'; GameRoot='BEATINSIGHT_GAME_ROOT'; MapsRoot='BEATINSIGHT_MAPS_ROOT'; CecilPath='BEATINSIGHT_CECIL_PATH'; NuGetPackageRoot='NUGET_PACKAGES'; ReferenceAnalysisAssembly='BEATINSIGHT_REFERENCE_ANALYSIS_ASSEMBLY'; ReferencePreviewAssembly='BEATINSIGHT_REFERENCE_PREVIEW_ASSEMBLY'; ReferenceUtilityAssembly='BEATINSIGHT_REFERENCE_UTILITY_ASSEMBLY' }[$Name]
     if ($environmentName) {
         $value = [Environment]::GetEnvironmentVariable($environmentName)
         if ($value) { return $value }
@@ -18,6 +18,7 @@ function Get-BeatInsightSetting([string]$Name, [string]$ExplicitValue, [string]$
         $node = $settings.SelectSingleNode("/Project/PropertyGroup/$Name")
         if ($node -and $node.InnerText) { return $node.InnerText }
     }
+    if ($Name -eq 'LocalBuildRoot') { return }
     if ($Name -eq 'LocalArtifactsRoot') { return Join-Path (Split-Path $PSScriptRoot -Parent) '.local' }
     if ($Name -eq 'NuGetPackageRoot') { return Join-Path ([Environment]::GetFolderPath('UserProfile')) '.nuget/packages' }
     if ($Name -eq 'CecilPath') { return Join-Path (Get-BeatInsightSetting 'NuGetPackageRoot') 'mono.cecil/0.11.6/lib/netstandard2.0/Mono.Cecil.dll' }
@@ -42,13 +43,29 @@ function Get-BeatInsightLocalRoot {
     return $resolved
 }
 
+function Get-BeatInsightBuildRoot {
+    $configured=Get-BeatInsightSetting LocalBuildRoot
+    if($configured){
+        return [IO.Path]::GetFullPath($configured,(Split-Path $PSScriptRoot -Parent))
+    }
+}
+
+function New-BeatInsightBuildPath([string]$Name,[string]$Fallback){
+    $root=Get-BeatInsightBuildRoot
+    if(!$root){return $Fallback}
+    $stamp=Get-Date -Format 'yyyyMMdd-HHmmss'
+    $suffix=[Guid]::NewGuid().ToString('N').Substring(0,8)
+    return Join-Path $root "$Name-$stamp-$suffix"
+}
+
 function Resolve-BeatInsightOutputDirectory([string]$Path) {
     $workspaceRoot=[IO.Path]::GetFullPath((Split-Path $PSScriptRoot -Parent))
     $localRoot=Get-BeatInsightLocalRoot
     $resolved=[IO.Path]::GetFullPath($Path,$workspaceRoot)
-    foreach($allowed in @($workspaceRoot,$localRoot)){
+    foreach($allowed in @($workspaceRoot,$localRoot,(Get-BeatInsightBuildRoot))){
+        if(!$allowed){continue}
         $prefix=$allowed.TrimEnd([IO.Path]::DirectorySeparatorChar)+[IO.Path]::DirectorySeparatorChar
         if($resolved.StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)){return $resolved}
     }
-    throw 'OutputDirectory must stay inside the workspace or configured local artifact root.'
+    throw 'OutputDirectory must stay inside the workspace or a configured local artifact/build root.'
 }

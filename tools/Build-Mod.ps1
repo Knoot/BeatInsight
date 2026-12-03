@@ -9,7 +9,10 @@ try {
 $env:BEATINSIGHT_LOCAL_ROOT=Get-BeatInsightLocalRoot
 $GameRoot=Get-BeatInsightSetting GameRoot $GameRoot
 $gameVersion=Get-BeatInsightGameVersion $GameRoot
-if(!$OutputDirectory){$OutputDirectory=Join-Path (Get-BeatInsightLocalRoot) ('mod-builds/'+(Get-Date -Format 'yyyyMMdd-HHmmss'))}
+if(!$OutputDirectory){
+    $fallback=Join-Path (Get-BeatInsightLocalRoot) ('mod-builds/'+(Get-Date -Format 'yyyyMMdd-HHmmss'))
+    $OutputDirectory=New-BeatInsightBuildPath "mod-$gameVersion" $fallback
+}
 $OutputDirectory=Resolve-BeatInsightOutputDirectory $OutputDirectory
 if(Test-Path -LiteralPath $OutputDirectory){throw 'Choose a new output directory; existing packages will not be overwritten.'}
 New-Item -ItemType Directory -Path $OutputDirectory|Out-Null

@@ -12,7 +12,7 @@ if(!$OutputDirectory){$OutputDirectory=Join-Path (Get-BeatInsightLocalRoot) ('ma
 $OutputDirectory=Resolve-BeatInsightOutputDirectory $OutputDirectory
 if(Test-Path -LiteralPath $OutputDirectory){throw 'Choose a new output directory.'}
 New-Item -ItemType Directory -Path $OutputDirectory|Out-Null
-$artifacts=Join-Path $OutputDirectory '.build'
+$artifacts=New-BeatInsightBuildPath 'map-selection' (Join-Path $OutputDirectory '.build')
 & dotnet build (Join-Path $PSScriptRoot 'BeatInsight.Cli') --artifacts-path $artifacts --source (Get-BeatInsightSetting NuGetPackageRoot) -p:NuGetAudit=false --verbosity quiet
 if($LASTEXITCODE){throw 'CLI build failed.'}
 $binary=Join-Path $artifacts 'bin/BeatInsight.Cli/debug/BeatInsight.Cli.dll'

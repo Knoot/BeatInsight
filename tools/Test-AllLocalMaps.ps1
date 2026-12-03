@@ -26,7 +26,7 @@ if (Test-Path -LiteralPath $OutputDirectory) { throw 'Choose a new OutputDirecto
 $project = Join-Path $workspace 'tools/BeatInsight.Compare/BeatInsight.Compare.csproj'
 $cache = Get-BeatInsightSetting 'NuGetPackageRoot'
 New-Item -ItemType Directory -Path $OutputDirectory | Out-Null
-$buildArtifacts=Join-Path $OutputDirectory '.build'
+$buildArtifacts=New-BeatInsightBuildPath 'all-local-maps' (Join-Path $OutputDirectory '.build')
 & dotnet restore $project --artifacts-path $buildArtifacts --source $cache -p:NuGetAudit=false "-p:GameRoot=$GameRoot"
 if ($LASTEXITCODE) { throw 'Restore failed. Populate the local package cache first.' }
 & dotnet build $project --artifacts-path $buildArtifacts --no-restore -c Release --verbosity quiet "-p:GameRoot=$GameRoot"
