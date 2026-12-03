@@ -21,7 +21,6 @@ public sealed class MenuUI:MonoBehaviour
     StandardLevelDetailView view=null!;
     RectTransform parent=null!,stats=null!,actionButton=null!,buttons=null!,rowContainer=null!;
     MenuMeshGraphic panel=null!,graph=null!;
-    ImageView? averageIcon,peakIcon,squatIcon;
     readonly Dictionary<RectTransform,(Vector2 Original,Vector2 Applied)> shifted=new();
     readonly List<RectTransform> layoutScratch=new(64);
     static readonly string[] movedRows={"BeatmapCharacteristic","BeatmapDifficulty","ModifierSelection","ActionButtons"};
@@ -47,7 +46,7 @@ public sealed class MenuUI:MonoBehaviour
 
     internal static void Enable(){MenuAnalysis.Changed-=Changed;MenuAnalysis.Changed+=Changed;}
     internal static void Disable()
-    {MenuAnalysis.Changed-=Changed;try{Hide();}finally{MenuIcons.Clear();}}
+    {MenuAnalysis.Changed-=Changed;try{Hide();}finally{MenuIconTexture.Clear();}}
     static void Changed(SelectionState<MenuSelection,SelectedMapAnalysis> state)
     {if(current!=null)current.Render(state);}
 
@@ -100,9 +99,6 @@ public sealed class MenuUI:MonoBehaviour
                 graphic.transform.SetParent(container.transform,false);
                 graphic.gameObject.AddComponent<LayoutElement>();graphic.UseNativeText(nativeText);
             }
-            display.averageIcon=display.Icon(display.panel,"saber1",1.6f);
-            display.peakIcon=display.Icon(display.panel,"saber2",19.6f);
-            display.squatIcon=display.Icon(display.panel,"squat",47.6f);
             display.Region(display.panel,0,18f/70,0,1);
             display.Region(display.panel,18f/70,32f/70,0,1);
             display.Region(display.panel,32f/70,46f/70,0,1);
@@ -135,19 +131,6 @@ public sealed class MenuUI:MonoBehaviour
         var go=new GameObject("BeatInsight."+name,typeof(RectTransform),typeof(CanvasRenderer));go.transform.SetParent(transform,false);go.layer=gameObject.layer;
         var rect=(RectTransform)go.transform;rect.anchorMin=rect.anchorMax=new Vector2(.5f,.5f);rect.pivot=new Vector2(.5f,1);
         rect.sizeDelta=new Vector2(100,height);return go.AddComponent<MenuMeshGraphic>();
-    }
-
-    ImageView Icon(MenuMeshGraphic row,string resource,float x)
-    {
-        var sprite=MenuIcons.Get(resource);
-        var image=Instantiate(stats.Find(resource=="squat"?"ObstaclesCount/Icon":"NPS/Icon").GetComponent<ImageView>(),row.transform,false);
-        image.name="BeatInsight.Icon."+resource;image.useScriptableObjectColors=false;
-        if(sprite!=null){image.sprite=sprite;image.overrideSprite=sprite;}
-        image.material=Utilities.ImageResources.NoGlowMat;
-        image.preserveAspect=true;image.raycastTarget=false;
-        var rect=image.rectTransform;rect.localScale=Vector3.one;rect.anchorMin=rect.anchorMax=new Vector2(0,1);rect.pivot=new Vector2(.5f,.5f);
-        rect.anchoredPosition=new Vector2(x,-3.3f);rect.sizeDelta=new Vector2(3.2f,4);
-        return image;
     }
 
     void Region(MenuMeshGraphic owner,float left,float right,float top,float bottom)
@@ -406,45 +389,35 @@ public sealed class MenuUI:MonoBehaviour
         if(panel!=null)
         {
             var drawing=MenuDrawing.StatisticsRow(data);
-            drawing.Triangles.RemoveAll(t=>averageIcon!=null&&Mathf.Max(t.A.X,Mathf.Max(t.B.X,t.C.X))<8||
-                peakIcon!=null&&Mathf.Min(t.A.X,Mathf.Min(t.B.X,t.C.X))>=26&&Mathf.Max(t.A.X,Mathf.Max(t.B.X,t.C.X))<32||
-                squatIcon!=null&&Mathf.Min(t.A.X,Mathf.Min(t.B.X,t.C.X))>=65&&Mathf.Max(t.A.X,Mathf.Max(t.B.X,t.C.X))<72);
             float scale=panel.rectTransform.rect.width/MenuDrawing.Width;
             if(scale<=0)return;
             float[] positions={3.7f,21.7f,35.7f,49.7f},widths={13,10.3f,10.3f,6.3f};
-            for(int i=0;i<4;i++){drawing.Labels[i].X=positions[i]/scale;drawing.Labels[i].Width=widths[i]/scale;drawing.Labels[i].Text=drawing.Labels[i].Text.Replace(" / ","/");}
+            for(int i=0;i<4;i++)
+            {
+                var metric=drawing.Labels[i];
+                float iconAnchor=metric.X;
+                DrawPoint Place(DrawPoint point)=>new DrawPoint((positions[i]+(point.X-iconAnchor)*.65f)/scale,point.Y);
+                foreach(var triangle in drawing.Triangles)
+                {
+                    if(triangle.Group!=metric.Group)continue;
+                    triangle.A=Place(triangle.A);triangle.B=Place(triangle.B);triangle.C=Place(triangle.C);
+                }
+                metric.X=positions[i]/scale;
+                metric.Width=widths[i]/scale;
+                metric.Text=metric.Text.Replace(" / ","/");
+            }
             visibility.Apply(drawing);
             foreach(var label in drawing.Labels)
             {
                 float measured=panel.MeasureText(label.Text);
                 if(measured>0)label.Width=measured/scale;
             }
-            var iconBounds=new List<StatisticsBounds>();
-            void IncludeIcon(ImageView? icon,DrawGroup group,float originalX)
-            {
-                if(icon!=null)iconBounds.Add(new StatisticsBounds(group,(originalX-icon.rectTransform.rect.width/2)/scale,(originalX+icon.rectTransform.rect.width/2)/scale));
-            }
-            IncludeIcon(averageIcon,DrawGroup.Average,1.6f);
-            IncludeIcon(peakIcon,DrawGroup.Peak,19.6f);
-            IncludeIcon(squatIcon,DrawGroup.Squats,47.6f);
-            var layout=new StatisticsLayout(visibility,drawing,iconBounds.ToArray());
+            var layout=new StatisticsLayout(visibility,drawing);
             Plugin.Log.Debug(string.Format(CultureInfo.InvariantCulture,
                 "Statistics layout: nativeWidth={0:F2}; rowWidth={1:F2}; groups={2}; textWidths=[{3}]",
                 stats.rect.width,panel.rectTransform.rect.width,layout.Columns.Count,
                 string.Join(",",drawing.Labels.Select(label=>(label.Width*scale).ToString("F2",CultureInfo.InvariantCulture)))));
             layout.Apply(drawing);
-            void MoveIcon(ImageView? icon,DrawGroup group,float originalX)
-            {
-                if(icon==null)return;
-                var rect=icon.rectTransform;
-                rect.anchoredPosition=new Vector2(originalX+layout.Offset(group)*scale,rect.anchoredPosition.y);
-            }
-            MoveIcon(averageIcon,DrawGroup.Average,1.6f);
-            MoveIcon(peakIcon,DrawGroup.Peak,19.6f);
-            MoveIcon(squatIcon,DrawGroup.Squats,47.6f);
-            if(averageIcon!=null)averageIcon.gameObject.SetActive(visibility.Average);
-            if(peakIcon!=null)peakIcon.gameObject.SetActive(visibility.Peak);
-            if(squatIcon!=null)squatIcon.gameObject.SetActive(visibility.Squats);
             if(hints.Count>=6)
             {
                 bool[] visible={visibility.Average,visibility.Peak,visibility.Median,visibility.FirstNotes,visibility.FirstNotes,visibility.Squats};

@@ -17,6 +17,7 @@ public sealed class MenuMeshGraphic:MaskableGraphic
     TextMeshProUGUI? template;
     TextMeshProUGUI? measurement;
     readonly CurvedCanvasSettingsHelper curvature=new();
+    public override Texture mainTexture=>MenuIconTexture.Get();
     protected override void OnEnable()
     {
         base.OnEnable();curvature.Reset();material=Utilities.ImageResources.NoGlowMat;
@@ -91,10 +92,10 @@ public sealed class MenuMeshGraphic:MaskableGraphic
         var rect=rectTransform.rect;
         var settings=curvature.GetCurvedCanvasSettings(canvas);
         float radius=settings==null?0:settings.radius;
-        void Vertex(Vector3 point,Color value)
+        void Vertex(Vector3 point,Color value,Vector2 uv)
         {
             var vertex=UIVertex.simpleVert;vertex.position=point;vertex.color=value;
-            vertex.uv0=new Vector2(.5f,.5f);vertex.uv2=new Vector2(radius,0);
+            vertex.uv0=uv;vertex.uv2=new Vector2(radius,0);
             vh.AddVert(vertex);
         }
         Vector3 Point(DrawPoint p)=>new Vector3(rect.xMin+p.X/MenuDrawing.Width*rect.width,rect.yMax-p.Y/drawingHeight*rect.height,0);
@@ -102,10 +103,13 @@ public sealed class MenuMeshGraphic:MaskableGraphic
         foreach(var triangle in drawing.Triangles)
         {
             int start=vh.currentVertCount;var c=triangle.Color;var color=new Color(c.R,c.G,c.B,c.A);
-            if(template!=null&&c.R==1&&c.G==1&&c.B==1)color=template.color;
+            if(template!=null&&c.R==1&&c.G==1&&c.B==1&&triangle.Icon is not (MenuIcon.NoteBody or MenuIcon.NoteArrow or MenuIcon.NoteDot))
+                color=template.color;
             float pulse=triangle.Blink ? blinkOpacity : 1;
             Color Opacity(float alpha)=>new Color(color.r,color.g,color.b,color.a*alpha*pulse);
-            Vertex(Point(triangle.A),Opacity(triangle.AlphaA));Vertex(Point(triangle.B),Opacity(triangle.AlphaB));Vertex(Point(triangle.C),Opacity(triangle.AlphaC));
+            Vertex(Point(triangle.A),Opacity(triangle.AlphaA),MenuIconTexture.Uv(triangle.Icon,triangle.UvA));
+            Vertex(Point(triangle.B),Opacity(triangle.AlphaB),MenuIconTexture.Uv(triangle.Icon,triangle.UvB));
+            Vertex(Point(triangle.C),Opacity(triangle.AlphaC),MenuIconTexture.Uv(triangle.Icon,triangle.UvC));
             vh.AddTriangle(start,start+1,start+2);
         }
     }

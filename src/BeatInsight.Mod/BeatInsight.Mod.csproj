@@ -9,6 +9,9 @@
     <GameVersion Condition="'$(GameVersion)' == ''">1.40.8</GameVersion>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Icons/MenuIcons.png" LogicalName="BeatInsight.MenuIcons.png" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../BeatInsight.Core/BeatInsight.Core.csproj" />
     <ProjectReference Include="../BeatInsight.Formats/BeatInsight.Formats.csproj" />
     <Reference Include="IPA.Loader" HintPath="$(GameRoot)/Beat Saber_Data/Managed/IPA.Loader.dll" Private="false" />

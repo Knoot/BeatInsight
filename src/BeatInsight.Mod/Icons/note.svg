@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- Single reusable note template. Set fill on cube, arrow and dot groups.
+       For each prepared variant, remove disabled marker groups before SVG import.
+       Default preview: red arrow note. No runtime CSS or external resources. -->
+  <defs>
+    <clipPath id="body-clip"><rect x="2" y="2" width="252" height="252" rx="47"/></clipPath>
+    <linearGradient id="outer-shade" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#000" stop-opacity=".18"/><stop offset=".22" stop-color="#000" stop-opacity=".72"/>
+      <stop offset=".46" stop-color="#000" stop-opacity=".03"/><stop offset=".78" stop-color="#000" stop-opacity=".15"/><stop offset="1" stop-color="#000" stop-opacity=".88"/>
+    </linearGradient>
+    <linearGradient id="edge-shade" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#000" stop-opacity=".83"/><stop offset=".09" stop-color="#000" stop-opacity=".56"/>
+      <stop offset=".24" stop-color="#000" stop-opacity=".07"/><stop offset=".76" stop-color="#000" stop-opacity="0"/>
+      <stop offset=".91" stop-color="#000" stop-opacity=".63"/><stop offset="1" stop-color="#000" stop-opacity=".94"/>
+    </linearGradient>
+    <linearGradient id="side-shade" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#000" stop-opacity=".86"/><stop offset=".07" stop-color="#000" stop-opacity=".40"/>
+      <stop offset=".18" stop-color="#000" stop-opacity="0"/><stop offset=".82" stop-color="#000" stop-opacity="0"/>
+      <stop offset=".94" stop-color="#000" stop-opacity=".37"/><stop offset="1" stop-color="#000" stop-opacity=".87"/>
+    </linearGradient>
+    <radialGradient id="face-shade" cx=".49" cy=".43" r=".72">
+      <stop offset="0" stop-color="#000" stop-opacity="0"/><stop offset=".50" stop-color="#000" stop-opacity=".035"/>
+      <stop offset=".78" stop-color="#000" stop-opacity=".22"/><stop offset="1" stop-color="#000" stop-opacity=".85"/>
+    </radialGradient>
+    <linearGradient id="top-reflection" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity=".29"/><stop offset=".44" stop-color="#fff" stop-opacity=".10"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="side-reflection" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#fff" stop-opacity=".20"/><stop offset=".47" stop-color="#fff" stop-opacity=".045"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="bottom-reflection" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".7" stop-color="#fff" stop-opacity=".035"/><stop offset="1" stop-color="#fff" stop-opacity=".17"/>
+    </linearGradient>
+  </defs>
+  <g id="cube" fill="#E00000">
+    <!-- Change the fill on the cube group to recolor the entire body. -->
+    <rect id="cube-color" x="2" y="2" width="252" height="252" rx="47"/>
+    <g clip-path="url(#body-clip)">
+      <rect x="2" y="2" width="252" height="252" rx="47" fill="url(#outer-shade)"/>
+      <path d="M47 5H209Q250 5 251 48V208Q250 251 208 251H48Q5 250 5 208V48Q5 5 47 5Z M51 14Q14 14 14 51V205Q14 242 51 242H205Q242 242 242 205V51Q242 14 205 14Z" fill="#000" fill-opacity=".55" fill-rule="evenodd"/>
+      <rect x="12" y="12" width="232" height="232" rx="39" fill="url(#edge-shade)"/>
+      <rect x="13" y="13" width="230" height="230" rx="38" fill="url(#side-shade)"/>
+      <path d="M46 18Q128 9 210 18Q234 23 237 53L233 199Q230 232 201 238Q128 246 55 238Q25 234 20 204L18 54Q18 26 46 18Z" fill="#000" fill-opacity=".44"/>
+      <path d="M46 26Q128 17 210 26Q229 31 228 55L225 200Q224 225 200 230Q128 239 56 230Q32 225 30 201L27 55Q27 33 46 26Z" fill="#fff" fill-opacity=".07"/>
+      <path d="M50 29Q128 24 206 29Q222 34 222 57L218 194Q217 214 196 220Q128 230 60 220Q39 214 38 194L34 57Q34 37 50 29Z"/>
+      <path d="M50 29Q128 24 206 29Q222 34 222 57L218 194Q217 214 196 220Q128 230 60 220Q39 214 38 194L34 57Q34 37 50 29Z" fill="url(#face-shade)"/>
+      <path d="M25 54Q21 24 52 19Q128 10 204 19Q230 23 235 53L224 42Q217 29 200 27Q128 19 56 27Q36 30 31 45Z" fill="#000" fill-opacity=".65"/>
+      <path d="M17 64Q13 34 29 21Q44 9 86 8L170 8Q211 8 227 20Q244 32 239 60L233 40Q229 18 202 15Q128 8 54 15Q26 18 23 41Z" fill="url(#top-reflection)"/>
+      <path d="M8 66Q9 42 20 35L16 76 18 180Q18 211 33 229Q13 217 10 187Z" fill="url(#side-reflection)"/>
+      <path d="M248 66Q247 42 236 35L240 76 238 180Q238 211 223 229Q243 217 246 187Z" fill="url(#side-reflection)"/>
+      <path d="M22 193Q28 223 48 230Q128 245 208 230Q228 223 234 193L232 221Q226 242 205 245H51Q29 242 24 221Z" fill="#000" fill-opacity=".61"/>
+      <path d="M22 226Q31 244 56 246Q128 252 200 246Q225 244 234 226L229 241Q218 251 197 252H59Q38 251 27 241Z" fill="url(#bottom-reflection)"/>
+      <path d="M44 4Q128 1 212 4Q249 7 252 46" fill="none" stroke="#fff" stroke-opacity=".16" stroke-width="2"/>
+      <path d="M4 209Q7 249 46 252H210Q249 249 252 209" fill="none" stroke="#000" stroke-opacity=".62" stroke-width="3"/>
+    </g>
+  </g>
+  <g id="arrow" display="inline" fill="#FFFFFF"><path d="M44 42H212V58L128 94 44 58Z"/></g>
+  <g id="dot" display="none" fill="#FFFFFF"><circle cx="128" cy="128" r="25"/></g>
+</svg>
