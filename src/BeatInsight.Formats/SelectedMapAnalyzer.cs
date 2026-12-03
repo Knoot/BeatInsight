@@ -45,6 +45,17 @@ public sealed class SelectedMapRequest
 
 public sealed class SelectedMapAnalysis
 {
+    internal SelectedMapAnalysis CopyStatic()
+    {
+        var copy=(SelectedMapAnalysis)MemberwiseClone();
+        copy.Compatible=Compatible.Copy();
+        copy.Corrected=Corrected.Copy();
+        copy.SwingSegments=SwingSegments==null?null:(SwingSegmentStatistics[])SwingSegments.Clone();
+        copy.FirstLeftNote=FirstLeftNote?.Copy();
+        copy.FirstRightNote=FirstRightNote?.Copy();
+        return copy;
+    }
+
     public LegacyV2TimingPolicy TimingPolicy {get;set;}
     public JumpSettingsSnapshot? JumpSettings {get;set;}
     public AnalysisFeatures Features {get;set;}=AnalysisFeatures.All;
@@ -88,7 +99,19 @@ public static class SelectedMapAnalyzer
         return Task.Run(() => Load(request, token, segmentCount), token);
     }
 
-    static SelectedMapAnalysis Load(SelectedMapRequest request, CancellationToken token, int segmentCount)
+    internal sealed class HistoryProjection
+    {
+        internal float[]? LegacyTimes;
+        internal float Duration;
+        internal string LegacyStatus="not-requested";
+        internal bool ShareOrdinaryDensity;
+    }
+
+    internal static SelectedMapAnalysis LoadStatic(SelectedMapRequest request,int segmentCount,
+        HistoryProjection projection,CancellationToken token)=>Load(request,token,segmentCount,projection);
+
+    static SelectedMapAnalysis Load(SelectedMapRequest request, CancellationToken token, int segmentCount,
+        HistoryProjection? projection=null)
     {
         token.ThrowIfCancellationRequested();
         if(request.UnavailableReason!=null)throw new NotSupportedException(request.UnavailableReason);
@@ -138,10 +161,10 @@ public static class SelectedMapAnalyzer
         }
         token.ThrowIfCancellationRequested();
         string legacyStatus="not-requested";
-        var records=Has(AnalysisFeatures.ImportedDeaths)&&noteFailure==null&&!(map.HasNoodleGeometry||map.HasNoodleChains)?ReadLegacy(request.LegacyHistoryFile,key,token,out legacyStatus):new List<PlayRecord>();
+        var records=projection==null&&Has(AnalysisFeatures.ImportedDeaths)&&noteFailure==null&&!(map.HasNoodleGeometry||map.HasNoodleChains)?ReadLegacy(request.LegacyHistoryFile,key,token,out legacyStatus):new List<PlayRecord>();
         if(Has(AnalysisFeatures.ImportedDeaths)&&(map.HasNoodleGeometry||map.HasNoodleChains))legacyStatus="extension-positions-unverified";
         if(Has(AnalysisFeatures.ImportedDeaths)&&noteFailure!=null)legacyStatus="note-analysis-unavailable";
-        var own=!Has(AnalysisFeatures.OwnDeaths)||request.OwnHistoryFile==null?new DeathHistoryReadResult {Status="not-requested"}:DeathHistoryStore.Read(request.OwnHistoryFile,key,token);
+        var own=projection!=null||!Has(AnalysisFeatures.OwnDeaths)||request.OwnHistoryFile==null?new DeathHistoryReadResult {Status="not-requested"}:DeathHistoryStore.Read(request.OwnHistoryFile,key,token);
         token.ThrowIfCancellationRequested();
         var compatible=Has(AnalysisFeatures.Reference)?CompatibleAnalysis.Analyze(map.Input,history:records):new AnalysisResult();
         token.ThrowIfCancellationRequested();
@@ -171,6 +194,15 @@ public static class SelectedMapAnalyzer
             hash=BeatmapFingerprint.Compute(map.Json,token);
         }
         token.ThrowIfCancellationRequested();
+        if(projection!=null)
+        {
+            projection.Duration=map.Input.Duration;
+            projection.LegacyStatus=legacyStatus;
+            if(Has(AnalysisFeatures.ImportedDeaths)&&noteFailure==null&&!map.HasNoodleGeometry&&!map.HasNoodleChains)
+                projection.LegacyTimes=DeathHistory.LegacyNoteTimes(map.Input);
+            projection.ShareOrdinaryDensity=Has(AnalysisFeatures.Density)&&noteFailure==null&&
+                !map.NoodleExtensions&&!map.MappingExtensions&&map.Input.Duration>0;
+        }
         var markers=(Has(AnalysisFeatures.ImportedDeaths)&&records.Count>0?DeathHistory.LegacyMarkers(records,map.Input):Array.Empty<DeathMarker>())
             .Concat(Has(AnalysisFeatures.OwnDeaths)?DeathHistory.OwnMarkers(own.Records,key,map.Input.Duration,hash):Array.Empty<DeathMarker>()).ToArray();
         int? squats=null;string? squatError=wallFailure;
@@ -186,6 +218,28 @@ public static class SelectedMapAnalyzer
             MedianRight=segmentCount==0&&Has(AnalysisFeatures.Median)?WindowStatistics.ActiveWindowMedian(corrected.RightBins):0,HasLeftNote=Has(AnalysisFeatures.FirstNotes)&&map.Input.Notes.Any(n=>n.Color==0&&!n.IsFake),
             HasRightNote=Has(AnalysisFeatures.FirstNotes)&&map.Input.Notes.Any(n=>n.Color==1&&!n.IsFake),FirstLeftNote=Has(AnalysisFeatures.FirstNotes)?map.Input.Notes.FirstOrDefault(n=>n.Color==0&&!n.IsFake):null,FirstRightNote=Has(AnalysisFeatures.FirstNotes)?map.Input.Notes.FirstOrDefault(n=>n.Color==1&&!n.IsFake):null,
             SquatCount=squats,SquatError=squatError,NoteError=noteFailure,IndependentDensity=independentDensity,DensityError=densityFailure,LegacyHistoryStatus=legacyStatus,OwnHistoryStatus=own.Status,DeathMarkers=markers};
+    }
+
+    internal static void AttachHistory(SelectedMapRequest request,SelectedMapAnalysis result,
+        HistoryProjection projection,CancellationToken token)
+    {
+        var legacy=Array.Empty<DeathMarker>();
+        result.LegacyHistoryStatus=projection.LegacyStatus;
+        if(projection.LegacyTimes!=null)
+        {
+            var records=ReadLegacy(request.LegacyHistoryFile,result.MapKey,token,out string status);
+            result.LegacyHistoryStatus=status;
+            legacy=DeathHistory.LegacyMarkers(records,projection.LegacyTimes,projection.Duration);
+        }
+        var own=Array.Empty<DeathMarker>();
+        if((request.Features&AnalysisFeatures.OwnDeaths)!=0&&request.OwnHistoryFile!=null)
+        {
+            var history=DeathHistoryStore.Read(request.OwnHistoryFile,result.MapKey,token);
+            result.OwnHistoryStatus=history.Status;
+            own=DeathHistory.OwnMarkers(history.Records,result.MapKey,projection.Duration,result.BeatmapSha256);
+        }
+        token.ThrowIfCancellationRequested();
+        result.DeathMarkers=legacy.Concat(own).ToArray();
     }
 
     static List<PlayRecord> ReadLegacy(string? file,string key,CancellationToken token,out string status)

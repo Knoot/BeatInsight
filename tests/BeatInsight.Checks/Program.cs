@@ -38,6 +38,12 @@ if(args.Length==1&&args[0]=="--measure-fallback-stages")
     return;
 }
 
+if(args.Length==1&&args[0]=="--measure-analysis-cache")
+{
+    await SharedAnalysisCacheMeasurements.Run();
+    return;
+}
+
 if(args.Length==1&&args[0]=="--measure-analysis-resources")
 {
     AnalysisResourceMeasurements.Run();

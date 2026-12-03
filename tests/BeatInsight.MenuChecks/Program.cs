@@ -163,6 +163,7 @@ NominalUnitScaleChecks.Run(Check);
 NominalPlayerTrackChecks.Run(Check);
 NominalV2PlayerChecks.Run(Check);
 CustomDocumentChecks.Run(Check);
+await SharedAnalysisCacheChecks.Run(Check,scratch);
 DocumentSourceSnapshotChecks.Run(Check);
 VerticalPlayerChecks.Run(Check);
 EmptyRealNoteChecks.Run(Check);
