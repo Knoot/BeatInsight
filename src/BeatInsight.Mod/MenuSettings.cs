@@ -1,9 +1,6 @@
 using System;
 using System.Linq;
 using System.Collections;
-using System.Collections.Generic;
-using TMPro;
-using HMUI;
 using HarmonyLib;
 using System.Threading.Tasks;
 using BeatSaberMarkupLanguage.GameplaySetup;
@@ -17,12 +14,9 @@ internal static class MenuSettings
     static bool enabled;
     const string TabName="BeatInsight";
     static GameplaySetup? owner;
-    static readonly Dictionary<TMP_Text,string> labels=new();
-    static readonly Dictionary<HoverHint,string> hints=new();
     internal static void Enable()
     {
         enabled=true;
-        MenuLocalization.Changed+=RefreshLocalization;
     }
     internal static void EnsureRegistered(GameplaySetup settings)
     {
@@ -30,49 +24,15 @@ internal static class MenuSettings
         try
         {
             if(ReferenceEquals(owner,settings))return;
+            MenuLocalization.EnsureRegistered();
             Remove();settings.AddTab(TabName,"BeatInsight.Mod.Settings.bsml",Plugin.Config);owner=settings;
             Plugin.Log.Debug("Gameplay setup settings tab registered.");
         }
         catch(Exception e){Plugin.Log.Warn("Settings menu registration deferred: "+e.Message);}
     }
-    internal static void Disable(){enabled=false;MenuLocalization.Changed-=RefreshLocalization;Remove();}
-
-    internal static void BindLocalization(IEnumerable<GameObject> objects)
-    {
-        labels.Clear();hints.Clear();
-        MenuLocalization.Initialize();
-        foreach(var item in objects)
-        {
-            foreach(var label in item.GetComponentsInChildren<TMP_Text>(true))
-            {
-                string source=label.text;
-                // Section headings opt into bold in the BSML, independently of their translation.
-                bool bold=source.StartsWith("<b>",StringComparison.Ordinal)&&source.EndsWith("</b>",StringComparison.Ordinal);
-                if(bold)source=source.Substring(3,source.Length-7);
-                if(!MenuLocalization.Contains(source))continue;
-                labels[label]=source;
-                if(bold)label.fontStyle|=FontStyles.Bold;
-                if(!label.enableAutoSizing)
-                {
-                    label.fontSizeMin=label.fontSize*.7f;
-                    label.fontSizeMax=label.fontSize;
-                    label.enableAutoSizing=true;
-                }
-            }
-            foreach(var hint in item.GetComponentsInChildren<HoverHint>(true))
-                if(MenuLocalization.Contains(hint.text))hints[hint]=hint.text;
-        }
-        RefreshLocalization();
-    }
-
-    static void RefreshLocalization()
-    {
-        foreach(var pair in labels)if(pair.Key!=null)pair.Key.text=MenuLocalization.Text(pair.Value);
-        foreach(var pair in hints)if(pair.Key!=null)pair.Key.text=MenuLocalization.Text(pair.Value);
-    }
+    internal static void Disable(){enabled=false;Remove();}
     static void Remove()
     {
-        labels.Clear();hints.Clear();
         var previous=owner;owner=null;GameObject? view=null;
         try
         {

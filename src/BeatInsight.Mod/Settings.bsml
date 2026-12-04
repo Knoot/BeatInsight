@@ -1,27 +1,27 @@
   <settings-container child-control-width='true' child-expand-width='true' child-control-height='true' child-expand-height='false' child-align='UpperCenter' spacing='0.5' size-delta-y='-15'>
     <horizontal child-control-width='true' child-expand-width='true' child-control-height='true' child-expand-height='false' pad-top='3' pad-bottom='1' pref-height='9' flexible-height='0'>
-      <text tags='beatinsight-localize' text='&lt;b&gt;MENU STATISTICS&lt;/b&gt;' font-size='4' font-color='#00CCFF' pref-height='5' flexible-height='0' />
+      <text text-key='BEATINSIGHT_MENU_STATS' bold='true' font-size='4' font-color='#00CCFF' pref-height='5' flexible-height='0' />
     </horizontal>
-    <toggle-setting tags='beatinsight-localize' text='Average swings' value='show-average' apply-on-change='true' bind-value='true' />
-    <toggle-setting tags='beatinsight-localize' text='Peak swings' value='show-peak' apply-on-change='true' bind-value='true' />
-    <toggle-setting tags='beatinsight-localize' text='Median swings' value='show-median' apply-on-change='true' bind-value='true' />
-    <toggle-setting tags='beatinsight-localize' text='Squat count' value='show-squats' apply-on-change='true' bind-value='true' />
-    <toggle-setting tags='beatinsight-localize' text='First notes' value='show-first-notes' apply-on-change='true' bind-value='true' />
+    <toggle-setting text-key='BEATINSIGHT_AVG' value='show-average' apply-on-change='true' bind-value='true' />
+    <toggle-setting text-key='BEATINSIGHT_PEAK' value='show-peak' apply-on-change='true' bind-value='true' />
+    <toggle-setting text-key='BEATINSIGHT_MEDIAN' value='show-median' apply-on-change='true' bind-value='true' />
+    <toggle-setting text-key='BEATINSIGHT_SQUATS' value='show-squats' apply-on-change='true' bind-value='true' />
+    <toggle-setting text-key='BEATINSIGHT_FIRST_NOTES' value='show-first-notes' apply-on-change='true' bind-value='true' />
     <horizontal child-control-width='true' child-expand-width='true' child-control-height='true' child-expand-height='false' pad-top='3' pad-bottom='1' pref-height='9' flexible-height='0'>
-      <text tags='beatinsight-localize' text='&lt;b&gt;TIMELINE&lt;/b&gt;' font-size='4' font-color='#00CCFF' pref-height='5' flexible-height='0' />
+      <text text-key='BEATINSIGHT_TIMELINE_SECTION' bold='true' font-size='4' font-color='#00CCFF' pref-height='5' flexible-height='0' />
     </horizontal>
-    <toggle-setting tags='beatinsight-localize' text='Object density' value='show-density' apply-on-change='true' bind-value='true' />
-    <toggle-setting tags='beatinsight-localize' text='Imported death markers' value='show-imported-deaths' apply-on-change='true' bind-value='true' />
-    <toggle-setting tags='beatinsight-localize' text='Own death markers' value='show-own-deaths' apply-on-change='true' bind-value='true' />
+    <toggle-setting text-key='BEATINSIGHT_DENSITY' value='show-density' apply-on-change='true' bind-value='true' />
+    <toggle-setting text-key='BEATINSIGHT_IMPORTED_MARKERS' value='show-imported-deaths' apply-on-change='true' bind-value='true' />
+    <toggle-setting text-key='BEATINSIGHT_OWN_MARKERS' value='show-own-deaths' apply-on-change='true' bind-value='true' />
     <horizontal child-control-width='true' child-expand-width='true' child-control-height='true' child-expand-height='false' pad-top='3' pad-bottom='1' pref-height='9' flexible-height='0'>
-      <text tags='beatinsight-localize' text='&lt;b&gt;HISTORY&lt;/b&gt;' font-size='4' font-color='#00CCFF' pref-height='5' flexible-height='0' />
+      <text text-key='BEATINSIGHT_HISTORY_SECTION' bold='true' font-size='4' font-color='#00CCFF' pref-height='5' flexible-height='0' />
     </horizontal>
-    <toggle-setting tags='beatinsight-localize' text='Record deaths' value='record-deaths' apply-on-change='true' bind-value='true' />
-    <text tags='beatinsight-localize' text='Turning recording off keeps existing history.' font-size='3' font-color='#A0AAB8' pref-height='5' flexible-height='0' />
+    <toggle-setting text-key='BEATINSIGHT_RECORD_DEATHS' value='record-deaths' apply-on-change='true' bind-value='true' />
+    <text text-key='BEATINSIGHT_RECORDING_HINT' font-size='3' font-color='#A0AAB8' pref-height='5' flexible-height='0' />
     <horizontal child-control-width='true' child-expand-width='true' child-control-height='true' child-expand-height='false' pad-top='3' pad-bottom='1' pref-height='9' flexible-height='0'>
-      <text tags='beatinsight-localize' text='&lt;b&gt;SQUAT WARNINGS&lt;/b&gt;' font-size='4' font-color='#00CCFF' pref-height='5' flexible-height='0' />
+      <text text-key='BEATINSIGHT_WARNINGS_SECTION' bold='true' font-size='4' font-color='#00CCFF' pref-height='5' flexible-height='0' />
     </horizontal>
-    <toggle-setting tags='beatinsight-localize' text='Enable squat warnings' value='squat-warnings' apply-on-change='true' bind-value='true' />
-    <slider-setting tags='beatinsight-localize' text='Warning lead time (s)' value='squat-warning-lead' min='0.5' max='5' increment='0.1' integer-only='false' show-buttons='true' apply-on-change='true' bind-value='true' />
-    <toggle-setting tags='beatinsight-localize' text='Circle indicators' value='squat-warning-circles' hover-hint='Show two red circles instead of DUCK text.' apply-on-change='true' bind-value='true' />
+    <toggle-setting text-key='BEATINSIGHT_WARNINGS' value='squat-warnings' apply-on-change='true' bind-value='true' />
+    <slider-setting text-key='BEATINSIGHT_WARNING_LEAD' value='squat-warning-lead' min='0.5' max='5' increment='0.1' integer-only='false' show-buttons='true' apply-on-change='true' bind-value='true' />
+    <toggle-setting text-key='BEATINSIGHT_CIRCLE_INDICATORS' value='squat-warning-circles' apply-on-change='true' bind-value='true' />
   </settings-container>

@@ -9,7 +9,7 @@ public static class SelectedMapPresentation
     public static MenuRenderData Create(SelectedMapAnalysis? result,DrawColor left,DrawColor right)
         =>Create(result,left,right,null);
 
-    public static MenuRenderData Create(SelectedMapAnalysis? result,DrawColor left,DrawColor right,Func<string,string>? translate)
+    public static MenuRenderData Create(SelectedMapAnalysis? result,DrawColor left,DrawColor right,Func<string,string,string>? translate)
     {
         if(result==null)return new MenuRenderData();
         string Pair(double a,double b,string format="0.##")=>MenuRenderData.Number(a,format)+" / "+MenuRenderData.Number(b,format);

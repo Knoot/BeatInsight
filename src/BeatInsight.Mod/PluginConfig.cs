@@ -6,10 +6,6 @@ namespace BeatInsight.Mod;
 
 public class PluginConfig:INotifyPropertyChanged
 {
-    [UIParams] protected BeatSaberMarkupLanguage.Parser.BSMLParserParams localizationBindings=null!;
-    [UIAction("#post-parse")]
-    protected void LocalizeSettings()=>MenuSettings.BindLocalization(localizationBindings.GetObjectsWithTag("beatinsight-localize"));
-
     [UIValue("show-average")] public virtual bool ShowAverage {get;set;}=true;
     [UIValue("show-peak")] public virtual bool ShowPeak {get;set;}=true;
     [UIValue("show-median")] public virtual bool ShowMedian {get;set;}=true;
@@ -27,7 +23,7 @@ public class PluginConfig:INotifyPropertyChanged
     public virtual void RaisePropertyChanged(string name)=>PropertyChanged?.Invoke(this,new PropertyChangedEventArgs(name));
     public virtual void Changed()=>MenuSettings.ConfigChanged();
     public virtual void OnReload()=>MenuSettings.ConfigChanged();
-    internal void ReleaseUIBindings(){PropertyChanged=null;localizationBindings=null!;}
+    internal void ReleaseUIBindings()=>PropertyChanged=null;
     internal MenuVisibility Visibility()=>new MenuVisibility {Average=ShowAverage,Peak=ShowPeak,Median=ShowMedian,
         Squats=ShowSquats,FirstNotes=ShowFirstNotes,Density=ShowDensity,ImportedDeaths=ShowImportedDeaths,OwnDeaths=ShowOwnDeaths};
 }

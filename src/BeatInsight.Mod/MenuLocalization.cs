@@ -3,97 +3,90 @@ using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using BGLib.Polyglot;
+using HarmonyLib;
+using UnityEngine;
 #if !BEATINSIGHT_GAME_1_44_1
 using LocalizationLanguage = BGLib.Polyglot.Language;
 #endif
 
 namespace BeatInsight.Mod;
 
-internal sealed class MenuLocalization:ILocalize
+internal static class MenuLocalization
 {
-    static readonly MenuLocalization listener=new();
-    static readonly Dictionary<string,(string Key,string Russian)> translations=ReadTranslations();
-    static LocalizationModel? model;
-    internal static event Action? Changed;
+    static readonly string content=ReadResource();
+    static readonly Dictionary<string,List<string>> translations=ReadTranslations();
 
-    internal static void Initialize()
+    internal static void AddResource(IList<TextAsset> resources)
     {
-        var current=Localization.Instance;
-        if(current==null||ReferenceEquals(current,model))return;
-        Disable();
-        model=current;
-        current.AddOnLocalizeEvent(listener);
+        var asset=new TextAsset(content) {name="BeatInsight.Localization"};
+        resources.Add(asset);
     }
 
-    internal static void Disable()
+    // Dynamic enable can happen after the game's installer has already run.
+    // Fill missing keys only, so an active localization provider keeps its overrides.
+    internal static void EnsureRegistered()
     {
+        var model=Localization.Instance;
         if(model==null)return;
 #if BEATINSIGHT_GAME_1_44_1
-        model.RemoveOnLocalizeEvent(listener);
+        foreach(var entry in translations)
+            if(!model.KeyExist(entry.Key))model.AddLocalizedString(entry.Key,new List<string>(entry.Value));
 #else
-        // This version exposes AddOnLocalizeEvent but no corresponding public remove.
-        typeof(LocalizationModel).GetMethod("remove__onChangeLanguage",BindingFlags.Instance|BindingFlags.NonPublic)
-            ?.Invoke(model,new object[]{(Action<LocalizationModel>)listener.OnLocalize});
-#endif
-        model=null;
-    }
-
-    public void OnLocalize(LocalizationModel localization)
-    {
-#if BEATINSIGHT_GAME_1_44_1
-        foreach(var item in translations)
-        {
-            if(localization.KeyExist(item.Value.Key))continue;
-            localization.AddLocalizedString(item.Value.Key,Languages(item.Key,item.Value.Russian));
-        }
-#else
+        // The older model exposes no public incremental importer.
         if(typeof(LocalizationImporter).GetField("languageStrings",BindingFlags.Static|BindingFlags.Public|BindingFlags.NonPublic)
             ?.GetValue(null) is IDictionary<string,List<string>> strings)
-            foreach(var item in translations)
-                if(!strings.ContainsKey(item.Value.Key))strings.Add(item.Value.Key,Languages(item.Key,item.Value.Russian));
+            foreach(var entry in translations)
+                if(!strings.ContainsKey(entry.Key))strings.Add(entry.Key,new List<string>(entry.Value));
 #endif
-        Changed?.Invoke();
     }
 
-    static List<string> Languages(string english,string russian)
+    internal static string Text(string key,string? fallback=null)
     {
-        var values=new List<string>();
-        int lastIndex=0;
-        foreach(LocalizationLanguage language in Enum.GetValues(typeof(LocalizationLanguage)))lastIndex=Math.Max(lastIndex,(int)language);
-        for(int i=0;i<=lastIndex;i++)
-            values.Add(i==(int)LocalizationLanguage.Russian&&!string.IsNullOrWhiteSpace(russian)?russian:english);
-        return values;
+        var model=Localization.Instance;
+        if(model!=null&&model.TryGet(key,model.SelectedLanguage,out string value)&&
+            !string.IsNullOrWhiteSpace(value)&&value!=key)return value;
+        if(!translations.TryGetValue(key,out var languages))return fallback??key;
+        int selected=(int)(model?.SelectedLanguage??LocalizationLanguage.English);
+        return selected>=0&&selected<languages.Count&&!string.IsNullOrWhiteSpace(languages[selected])
+            ?languages[selected]:languages[(int)LocalizationLanguage.English];
     }
 
-    internal static bool Contains(string english)=>translations.ContainsKey(english);
-
-    internal static string Text(string english)
-    {
-        if(!translations.TryGetValue(english,out var item))return english;
-        if(model!=null&&model.TryGet(item.Key,model.SelectedLanguage,out string value)&&
-            !string.IsNullOrWhiteSpace(value)&&value!=item.Key)return value;
-        return model?.SelectedLanguage==LocalizationLanguage.Russian&&!string.IsNullOrWhiteSpace(item.Russian)?item.Russian:english;
-    }
-
-    internal static string Lines(string english)=>string.Join("\n",Array.ConvertAll(english.Split('\n'),Text));
-
-    static Dictionary<string,(string,string)> ReadTranslations()
+    static string ReadResource()
     {
         using var stream=typeof(MenuLocalization).Assembly.GetManifestResourceStream("BeatInsight.Localization.csv")
             ??throw new InvalidDataException("BeatInsight localization is missing.");
         using var reader=new StreamReader(stream);
-        var result=new Dictionary<string,(string,string)>(StringComparer.Ordinal);
-        // The older Polyglot reader can preserve the terminal LF in the last field.
-        var rows=CsvReader.Parse(reader.ReadToEnd().TrimEnd('\r','\n'));
-        if(rows.Count==0||rows[0].Count!=3||rows[0][0]!="Key"||rows[0][1]!="English"||rows[0][2]!="Russian")
+        return reader.ReadToEnd().TrimEnd('\r','\n');
+    }
+
+    static Dictionary<string,List<string>> ReadTranslations()
+    {
+        var rows=CsvReader.Parse(content);
+        if(rows.Count==0||rows[0].Count<2||rows[0][0]!="Polyglot")
             throw new InvalidDataException("Unexpected BeatInsight localization header.");
+        var catalog=new Dictionary<string,List<string>>(StringComparer.Ordinal);
         for(int i=1;i<rows.Count;i++)
         {
             var row=rows[i];
-            if(row.Count!=3||!row[0].StartsWith("BEATINSIGHT_",StringComparison.Ordinal)||string.IsNullOrWhiteSpace(row[1]))
+            if(row.Count!=30||!row[0].StartsWith("BEATINSIGHT_",StringComparison.Ordinal)||string.IsNullOrWhiteSpace(row[2]))
                 throw new InvalidDataException("Invalid BeatInsight localization row "+(i+1)+".");
-            result.Add(row[1],(row[0],row[2]));
+            catalog.Add(row[0],row.GetRange(2,row.Count-2));
         }
-        return result;
+        return catalog;
     }
+}
+
+[HarmonyPatch(typeof(LocalizationAsyncInstaller),"LoadResourcesBeforeInstall")]
+internal static class MenuLocalizationResourcePatch
+{
+    [HarmonyPrefix]
+    [HarmonyPriority(Priority.Last)]
+    static void Prefix(IList<TextAsset> __0)=>MenuLocalization.AddResource(__0);
+}
+
+[HarmonyPatch(typeof(LocalizationModel),"set_SelectedLanguage")]
+internal static class MenuLanguagePatch
+{
+    [HarmonyPostfix]
+    static void Postfix()=>MenuUI.RefreshLocalization();
 }
