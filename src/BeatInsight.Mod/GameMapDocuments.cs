@@ -10,24 +10,33 @@ namespace BeatInsight.Mod;
 
 internal static class GameMapDocuments
 {
-    static readonly SemaphoreSlim AnalysisSlot = new SemaphoreSlim(1);
+    // Allow a second captured request to join an in-flight analysis.
+    static readonly SemaphoreSlim DocumentSlots = new SemaphoreSlim(2);
+    static readonly SemaphoreSlim CaptureSlot = new SemaphoreSlim(1);
+    static readonly SharedMapAnalysisCache AnalysisCache = new SharedMapAnalysisCache();
+
+    internal static void ClearCache()=>AnalysisCache.Clear();
 
     internal static async Task<SelectedMapAnalysis> AnalyzeAsync(
         MenuSelection selection, CancellationToken token, int segmentCount = 0)
     {
-        await AnalysisSlot.WaitAsync(token).ConfigureAwait(false);
+        await DocumentSlots.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            var request = await CaptureAsync(selection, token, menuDiagnostics: segmentCount == 0,
-                requireDuration: segmentCount != 0).ConfigureAwait(false);
+            SelectedMapRequest request;
+            await CaptureSlot.WaitAsync(token).ConfigureAwait(false);
+            try
+            {
+                request=await CaptureAsync(selection,token,menuDiagnostics:segmentCount==0,
+                    requireDuration:segmentCount!=0).ConfigureAwait(false);
+            }
+            finally {CaptureSlot.Release();}
             if ((selection.Features & AnalysisFeatures.OwnDeaths) != 0)
                 await WaitForHistoryAsync(token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
-            return segmentCount == 0
-                ? await SelectedMapAnalyzer.LoadAsync(request, token).ConfigureAwait(false)
-                : await SelectedMapAnalyzer.LoadSegmentedAsync(request, segmentCount, token).ConfigureAwait(false);
+            return await AnalysisCache.AnalyzeAsync(request,segmentCount,token).ConfigureAwait(false);
         }
-        finally {AnalysisSlot.Release();}
+        finally {DocumentSlots.Release();}
     }
 
     static async Task WaitForHistoryAsync(CancellationToken token)
@@ -68,7 +77,7 @@ internal static class GameMapDocuments
                 bool needDuration=requireDuration||(selection.Features&(AnalysisFeatures.Density|AnalysisFeatures.ImportedDeaths|AnalysisFeatures.OwnDeaths|AnalysisFeatures.Reference))!=0;
                 float duration=needDuration?(bundled.songAudioClip!=null?bundled.songAudioClip.length:level.songDuration):0;
                 var documents=MapDocuments.Bundled(json,audio,level.beatsPerMinute,duration,selection.Characteristic,selection.Difficulty);
-                if(requireDuration)documents=new MapDocuments(documents.InfoJson,documents.BeatmapJson,documents.AudioJson,documents.File,duration);
+                if(needDuration)documents=new MapDocuments(documents.InfoJson,documents.BeatmapJson,documents.AudioJson,documents.File,duration);
                 if(menuDiagnostics)RuntimeDiagnostics.Record("menu.documents",new{source="bundle",selection.LevelId,
                     selection.Characteristic,selection.Difficulty,characters=json.Length,audioCharacters=audio?.Length,bpm=level.beatsPerMinute,duration});
                 return new SelectedMapRequest(selection.LevelId,selection.Characteristic,selection.Difficulty,selection.DifficultyRank,"",

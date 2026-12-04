@@ -192,6 +192,7 @@ public static class MenuAnalysis
 
     internal static void Disable()
     {
+        GameMapDocuments.ClearCache();
         RuntimeCapture.HistoryWritten-=HistoryWritten;
         Unsubscribe();requests?.Dispose();requests=null;
         Notify(idle);Changed=null;

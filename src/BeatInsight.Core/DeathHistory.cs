@@ -71,14 +71,19 @@ public static class DeathHistory
     }
 
     public static DeathMarker[] LegacyMarkers(IEnumerable<PlayRecord> records, MapInput input)
+        => LegacyMarkers(records,LegacyNoteTimes(input),input.Duration);
+
+    public static float[] LegacyNoteTimes(MapInput input)
+        =>input.Notes.Where(n=>n.ScoringType<=3&&!n.IsFake).SelectMany(n=>Enumerable.Repeat(n.Time,Math.Max(1,n.SliceCount))).ToArray();
+
+    public static DeathMarker[] LegacyMarkers(IEnumerable<PlayRecord> records,float[] times,float duration)
     {
-        var times=input.Notes.Where(n=>n.ScoringType<=3&&!n.IsFake).SelectMany(n=>Enumerable.Repeat(n.Time,Math.Max(1,n.SliceCount))).ToArray();
         return records.Where(r=>r.IsPractice!=true&&r.LastNote>0).OrderByDescending(r=>r.Date).Take(100)
             .Select(r=> {
                 bool valid=r.LastNote<times.Length;
                 double? time=valid?(double?)times[r.LastNote]:null;
                 return new DeathMarker {Source="legacy",Date=r.Date,LastNote=r.LastNote,SongTimeSeconds=time,
-                    NormalizedPosition=valid&&input.Duration>0?time/input.Duration:null,
+                    NormalizedPosition=valid&&duration>0?time/duration:null,
                     PositionStatus=valid?"legacy-note-index-estimate":"invalid-index",MapVersionStatus="not-recorded",Modifiers=HistoryModifiers.FromLegacy(r.Param)};
             }).ToArray();
     }

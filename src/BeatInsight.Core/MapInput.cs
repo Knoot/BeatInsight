@@ -3,6 +3,7 @@ namespace BeatInsight.Core;
 
 public sealed class MapNote
 {
+    public MapNote Copy() => (MapNote)MemberwiseClone();
     public bool IsFake { get; set; }
     public bool MappingExtensions { get; set; }
     public float? NoodleX { get; set; }
@@ -39,6 +40,18 @@ public sealed class MapInput
 }
 public sealed class AnalysisResult
 {
+    public AnalysisResult Copy()
+    {
+        var copy=(AnalysisResult)MemberwiseClone();
+        copy.LeftBins=(int[])LeftBins.Clone();
+        copy.RightBins=(int[])RightBins.Clone();
+        copy.Segments=(float[])Segments.Clone();
+        copy.Colors=Array.ConvertAll(Colors,color=>(float[])color.Clone());
+        copy.HistoryIndices=(int[])HistoryIndices.Clone();
+        copy.HistorySeconds=(float[])HistorySeconds.Clone();
+        copy.HistoryNormalized=(float[])HistoryNormalized.Clone();
+        return copy;
+    }
     public int[] LeftBins { get; set; } = Array.Empty<int>();
     public int[] RightBins { get; set; } = Array.Empty<int>();
     public float LeftAverage { get; set; }

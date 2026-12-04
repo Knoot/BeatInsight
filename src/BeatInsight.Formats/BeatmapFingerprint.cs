@@ -13,6 +13,11 @@ public static class BeatmapFingerprint
     internal static string Compute(string json,CancellationToken token)
     {
         if(string.IsNullOrWhiteSpace(json))throw new ArgumentException("Beatmap JSON is empty",nameof(json));
+        return ComputeText(json,token);
+    }
+
+    internal static string ComputeText(string json,CancellationToken token)
+    {
         using var hash=IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         var encoder=Encoding.UTF8.GetEncoder();
         Span<byte> buffer=stackalloc byte[4096];
