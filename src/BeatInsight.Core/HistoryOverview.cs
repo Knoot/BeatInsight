@@ -32,9 +32,18 @@ public sealed class HistoryOverview
         marker.NormalizedPosition.Value>=0&&marker.NormalizedPosition.Value<=1&&marker.MapVersionStatus!="changed"&&marker.PositionStatus!="beatmap-changed";
 
     public static HistoryOverview Create(string source,string status,IEnumerable<DeathMarker> markers)
+        =>Create(source,status,markers,null);
+
+    public static HistoryOverview Create(string source,string status,IEnumerable<DeathMarker> markers,Func<string,string>? translate)
     {
+        string T(string text)=>translate?.Invoke(text)??text;
+        string Format(string text,params object[] args)
+        {
+            try {return string.Format(T(text),args);}
+            catch(FormatException) {return string.Format(text,args);}
+        }
         var result=new HistoryOverview();
-        string title=source=="legacy"?"Imported history (yellow crosses)":"BeatInsight history (red crosses)";
+        string title=T(source=="legacy"?"Imported history (yellow crosses)":"BeatInsight history (red crosses)");
         string? unavailable=status switch {
             "extension-positions-unverified"=>"Imported positions have not been verified for this map's custom geometry or chain processing.",
             "note-analysis-unavailable"=>"Imported note positions are unavailable because note analysis is unsupported.",
@@ -42,37 +51,37 @@ public sealed class HistoryOverview
             "source-unreadable"=>"History file could not be read.","invalid-data"=>"History file contains invalid data.",
             "unsupported-schema"=>"History format is not supported.","not-requested"=>"History was not requested.",
             "available"=>null,_=>"History is unavailable."};
-        if(unavailable!=null){result.Tooltip=title+"\n"+unavailable;return result;}
+        if(unavailable!=null){result.Tooltip=title+"\n"+T(unavailable);return result;}
         var records=markers.Where(m=>m.Source==source).ToArray();
         result.Records=records.Length;
-        if(records.Length==0){result.Tooltip=title+"\nNo records for this difficulty.";return result;}
+        if(records.Length==0){result.Tooltip=title+"\n"+T("No records for this difficulty.");return result;}
         var visible=records.Where(CanDraw).ToArray();
         result.Shown=visible.Length;
         result.Changed=records.Count(m=>m.MapVersionStatus=="changed"||m.PositionStatus=="beatmap-changed");
         result.Invalid=records.Length-result.Shown-result.Changed;
         result.Unverified=visible.Count(m=>m.MapVersionStatus!="verified");
-        var lines=new List<string> {title,"Positions: "+result.Shown+" shown, "+(records.Length-result.Shown)+" hidden."};
-        if(result.Changed>0)lines.Add("Changed map: "+result.Changed+" hidden.");
-        if(result.Invalid>0)lines.Add("Invalid or unavailable positions: "+result.Invalid+" hidden.");
-        if(source=="legacy")lines.Add("Positions are estimates from note indices; map versions are unverified.");
+        var lines=new List<string> {title,Format("Positions: {0} shown, {1} hidden.",result.Shown,records.Length-result.Shown)};
+        if(result.Changed>0)lines.Add(Format("Changed map: {0} hidden.",result.Changed));
+        if(result.Invalid>0)lines.Add(Format("Invalid or unavailable positions: {0} hidden.",result.Invalid));
+        if(source=="legacy")lines.Add(T("Positions are estimates from note indices; map versions are unverified."));
         else
         {
             int verified=visible.Length-result.Unverified;
-            if(verified>0)lines.Add("Map version verified: "+verified+" shown positions.");
-            if(result.Unverified>0)lines.Add("Map version unverified: "+result.Unverified+" shown positions.");
+            if(verified>0)lines.Add(Format("Map version verified: {0} shown positions.",verified));
+            if(result.Unverified>0)lines.Add(Format("Map version unverified: {0} shown positions.",result.Unverified));
             int exact=visible.Count(m=>(m.TimingSource=="failure-song-time"||m.TimingSource=="zero-energy-song-time"));
             int estimated=visible.Count(m=>m.TimingSource=="completion-song-time-fallback");
             int unknown=visible.Length-exact-estimated;
-            if(exact>0)lines.Add("Recorded failure time: "+exact+".");
-            if(estimated>0)lines.Add("Completion-time estimates: "+estimated+".");
-            if(unknown>0)lines.Add("Timing accuracy unspecified: "+unknown+".");
+            if(exact>0)lines.Add(Format("Recorded failure time: {0}.",exact));
+            if(estimated>0)lines.Add(Format("Completion-time estimates: {0}.",estimated));
+            if(unknown>0)lines.Add(Format("Timing accuracy unspecified: {0}.",unknown));
         }
         string Speed(HistoryModifiers m)=>m.SpeedPreset switch {"normal"=>"Normal","faster"=>"Faster","slower"=>"Slower","super-fast"=>"Super Fast",_=>"Unknown"};
         string Walls(HistoryModifiers m)=>m.Obstacles switch {"all"=>"All","none"=>"Disabled","full-height-only"=>"Full height only",_=>"Unknown"};
-        lines.Add("Speed presets: "+string.Join(", ",records.Select(m=>Speed(m.Modifiers)).Distinct())+".");
-        lines.Add("Bombs: "+string.Join(", ",records.Select(m=>m.Modifiers.NoBombs.HasValue?(m.Modifiers.NoBombs.Value?"Disabled":"Enabled"):"Unknown").Distinct())+".");
-        lines.Add("Walls: "+string.Join(", ",records.Select(m=>Walls(m.Modifiers)).Distinct())+".");
-        lines.Add("Current modifiers do not filter these records.");
+        lines.Add(Format("Speed presets: {0}.",string.Join(", ",records.Select(m=>T(Speed(m.Modifiers))).Distinct())));
+        lines.Add(Format("Bombs: {0}.",string.Join(", ",records.Select(m=>T(m.Modifiers.NoBombs.HasValue?(m.Modifiers.NoBombs.Value?"Disabled":"Enabled"):"Unknown")).Distinct())));
+        lines.Add(Format("Walls: {0}.",string.Join(", ",records.Select(m=>T(Walls(m.Modifiers))).Distinct())));
+        lines.Add(T("Current modifiers do not filter these records."));
         result.Tooltip=string.Join("\n",lines);return result;
     }
 }

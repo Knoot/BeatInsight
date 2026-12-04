@@ -36,6 +36,30 @@
       "characteristic": "Standard",
       "difficulty": "Hard",
       "instructions": "Новая диагностика регистрации Chroma/Heck. Включить Diagnostic logging ДО выбора Standard / Hard, запустить с начала, дождаться 3–5 секунд музыки и выйти. No Fail допустим; без Practice и перемотки. Пауза и полное прохождение не нужны. Нужны hook.installed для DeserializeBeatmapData и deserializer.snapshot before/after: module Enabled, transformed/untransformed environment/fog counts, output registry probes с levelId influx. Это новая проверка, прежние старт/pause данные уже получены. Отсутствие snapshot не считать подтверждением корректной регистрации."
+    },
+    {
+      "id": "localization-1.40.8",
+      "gameVersion": "1.40.8",
+      "key": "10636",
+      "hash": "702C03704023DB107E6AB07CDD9B07CC5AF0B705",
+      "songName": "Small Shock",
+      "levelAuthorName": "Chief Queef",
+      "characteristic": "Standard",
+      "difficulty": "Easy",
+      "instructions": "Только Beat Saber 1.40.8, со сборкой BeatInsight с локализацией. Выбрать Standard / Easy в меню, открыть вкладку BeatInsight и проверить настройки и подсказки. Переключить язык игры English → Русский → English (на 1.40.8 использовать SiraLocalizer, если русский доступен через него). Снова выбрать ту же сложность, открыть вкладку и навести на показатели и историю. Проверить перевод, кириллицу, обновление текста и отсутствие ключей BEATINSIGHT_. Если доступен третий язык, проверить английский fallback. Сообщить версии игры и SiraLocalizer, что удалось переключить, и приложить журнал при ошибках. Запуск карты не нужен.",
+      "state": "ready"
+    },
+    {
+      "id": "localization-1.44.1",
+      "gameVersion": "1.44.1",
+      "key": "10636",
+      "hash": "702C03704023DB107E6AB07CDD9B07CC5AF0B705",
+      "songName": "Small Shock",
+      "levelAuthorName": "Chief Queef",
+      "characteristic": "Standard",
+      "difficulty": "Easy",
+      "instructions": "Только Beat Saber 1.44.1, со сборкой BeatInsight с локализацией. Выбрать Standard / Easy в меню, открыть вкладку BeatInsight и проверить настройки и подсказки. Переключить язык игры English → Русский → English (на 1.40.8 использовать SiraLocalizer, если русский доступен через него). Снова выбрать ту же сложность, открыть вкладку и навести на показатели и историю. Проверить перевод, кириллицу, обновление текста и отсутствие ключей BEATINSIGHT_. Если доступен третий язык, проверить английский fallback. Сообщить версии игры и SiraLocalizer, что удалось переключить, и приложить журнал при ошибках. Запуск карты не нужен.",
+      "state": "ready"
     }
   ]
 }

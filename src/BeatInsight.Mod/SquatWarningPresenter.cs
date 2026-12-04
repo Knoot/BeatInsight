@@ -48,7 +48,7 @@ internal sealed class SquatWarningPresenter:MonoBehaviour
         textObject.transform.localScale=Vector3.one*.035f;
         var text=textObject.AddComponent<TextMeshPro>();
         text.alignment=TextAlignmentOptions.Center;text.color=new Color(1,.15f,.05f,1);
-        text.fontSize=18;text.fontStyle=FontStyles.Bold;text.text="DUCK";
+        text.fontSize=18;text.fontStyle=FontStyles.Bold;text.text=MenuLocalization.Text("DUCK");
         // Build the glyph mesh before the first signal, even while hidden.
         textObject.SetActive(false);text.ForceMeshUpdate(true,true);
     }

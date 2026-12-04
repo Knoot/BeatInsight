@@ -44,14 +44,16 @@ public sealed class MenuUI:MonoBehaviour
         current.visibility=Plugin.Config.Visibility();current.Position();current.Render(MenuAnalysis.Current);
     }
 
-    internal static void Enable(){MenuAnalysis.Changed-=Changed;MenuAnalysis.Changed+=Changed;}
+    internal static void Enable(){MenuAnalysis.Changed-=Changed;MenuAnalysis.Changed+=Changed;MenuLocalization.Changed+=Localize;}
     internal static void Disable()
-    {MenuAnalysis.Changed-=Changed;try{Hide();}finally{MenuIconTexture.Clear();}}
+    {MenuAnalysis.Changed-=Changed;MenuLocalization.Changed-=Localize;try{Hide();}finally{MenuIconTexture.Clear();}}
+    static void Localize()=>Changed(MenuAnalysis.Current);
     static void Changed(SelectionState<MenuSelection,SelectedMapAnalysis> state)
     {if(current!=null)current.Render(state);}
 
     internal static void Activate(StandardLevelDetailViewController owner)
     {
+        MenuLocalization.Initialize();
         Hide();
         var go=new GameObject("BeatInsight.Menu",typeof(RectTransform));
         try
@@ -359,22 +361,22 @@ public sealed class MenuUI:MonoBehaviour
             "First note (left hand)\nArrow or dot, including physical tilt. Dotted face: tilt is unknown.\nSideways and upward arrows flash.",
             "First note (right hand)\nArrow or dot, including physical tilt. Dotted face: tilt is unknown.\nSideways and upward arrows flash.",
             "Squat count", "Object density over song time", "Yellow crosses: imported death records", "Red crosses: BeatInsight death records"};
-        for(int i=0;i<hints.Count;i++)hints[i].text=descriptions[i]+"\n"+unavailable;
+        for(int i=0;i<hints.Count;i++)hints[i].text=MenuLocalization.Lines(descriptions[i]+"\n"+unavailable);
         if(state.Status==SelectionStatus.Ready&&state.Result!=null)
         {
             reportFooter=true;
             var result=state.Result;
             var scheme=Palette();
             var neutral=new DrawColor(.5f,.5f,.5f);
-            data=SelectedMapPresentation.Create(result,scheme==null?neutral:ColorValue(scheme.saberAColor),scheme==null?neutral:ColorValue(scheme.saberBColor));
-            for(int i=0;i<hints.Count;i++)hints[i].text=descriptions[i];
+            data=SelectedMapPresentation.Create(result,scheme==null?neutral:ColorValue(scheme.saberAColor),scheme==null?neutral:ColorValue(scheme.saberBColor),MenuLocalization.Text);
+            for(int i=0;i<hints.Count;i++)hints[i].text=MenuLocalization.Lines(descriptions[i]);
             int seconds=Mathf.Max(0,(int)result.Duration);
-            hints[6].text+="\nSong time: 0:00 – "+(seconds/60)+":"+(seconds%60).ToString("00",CultureInfo.InvariantCulture);
-            if(result.SquatError!=null)hints[5].text+="\n"+AnalysisAvailabilityHints.Unavailable("Squat count unavailable.",result.SquatError);
+            hints[6].text+= "\n"+MenuLocalization.Text("Song time:")+" 0:00 – "+(seconds/60)+":"+(seconds%60).ToString("00",CultureInfo.InvariantCulture);
+            if(result.SquatError!=null)hints[5].text+="\n"+MenuLocalization.Lines(AnalysisAvailabilityHints.Unavailable("Squat count unavailable.",result.SquatError));
             if(result.NoteError!=null)
             {
-                for(int i=0;i<5;i++)hints[i].text+="\n"+AnalysisAvailabilityHints.Unavailable("Note analysis unavailable.",result.NoteError);
-                hints[6].text+=result.IndependentDensity?"\nNominal object density; note geometry is not verified.":"\n"+AnalysisAvailabilityHints.Unavailable("Density unavailable.",result.DensityError??result.NoteError);
+                for(int i=0;i<5;i++)hints[i].text+="\n"+MenuLocalization.Lines(AnalysisAvailabilityHints.Unavailable("Note analysis unavailable.",result.NoteError));
+                hints[6].text+=result.IndependentDensity?"\n"+MenuLocalization.Text("Nominal object density; note geometry is not verified."):"\n"+MenuLocalization.Lines(AnalysisAvailabilityHints.Unavailable("Density unavailable.",result.DensityError??result.NoteError));
             }
             if(data.ImportedHistory!=null)hints[7].text=data.ImportedHistory.Tooltip;
             if(data.OwnHistory!=null)hints[8].text=data.OwnHistory.Tooltip;

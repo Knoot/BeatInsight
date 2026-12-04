@@ -52,6 +52,7 @@ public sealed class Plugin
         Stop(MenuSettings.Disable,"settings menu");
         Stop(SquatWarnings.Disable,"squat warnings");
         Stop(MenuUI.Disable,"menu UI");
+        Stop(MenuLocalization.Disable,"localization");
         Stop(MenuAnalysis.Disable,"menu analysis");
         Stop(RuntimeCapture.Disable,"gameplay capture");
         Stop(RuntimeDiagnostics.Disable,"runtime diagnostics");
