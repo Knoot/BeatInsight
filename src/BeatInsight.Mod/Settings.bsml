@@ -23,5 +23,5 @@
     </horizontal>
     <toggle-setting text-key='BEATINSIGHT_WARNINGS' value='squat-warnings' apply-on-change='true' bind-value='true' />
     <slider-setting text-key='BEATINSIGHT_WARNING_LEAD' value='squat-warning-lead' min='0.5' max='5' increment='0.1' integer-only='false' show-buttons='true' apply-on-change='true' bind-value='true' />
-    <toggle-setting text-key='BEATINSIGHT_CIRCLE_INDICATORS' value='squat-warning-circles' apply-on-change='true' bind-value='true' />
+    <toggle-setting text-key='BEATINSIGHT_CIRCLE_INDICATORS' hover-hint-key='BEATINSIGHT_CIRCLE_HINT' value='squat-warning-circles' apply-on-change='true' bind-value='true' />
   </settings-container>
