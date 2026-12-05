@@ -9,6 +9,7 @@
     <GameVersion Condition="'$(GameVersion)' == ''">1.40.8</GameVersion>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="Localization.csv" LogicalName="BeatInsight.Localization.csv" />
     <EmbeddedResource Include="Icons/MenuIcons.png" LogicalName="BeatInsight.MenuIcons.png" />
   </ItemGroup>
   <ItemGroup>
@@ -22,6 +23,7 @@
     <Reference Include="GameplayCore" HintPath="$(GameRoot)/Beat Saber_Data/Managed/GameplayCore.dll" Private="false" />
     <Reference Include="BeatmapCore" HintPath="$(GameRoot)/Beat Saber_Data/Managed/BeatmapCore.dll" Private="false" />
     <Reference Include="BGLib.UnityExtension" HintPath="$(GameRoot)/Beat Saber_Data/Managed/BGLib.UnityExtension.dll" Private="false" />
+    <Reference Include="BGLib.Polyglot" HintPath="$(GameRoot)/Beat Saber_Data/Managed/BGLib.Polyglot.dll" Private="false" />
     <Reference Include="HMUI" HintPath="$(GameRoot)/Beat Saber_Data/Managed/HMUI.dll" Private="false" />
     <Reference Include="BeatSaber.ViewSystem" HintPath="$(GameRoot)/Beat Saber_Data/Managed/BeatSaber.ViewSystem.dll" Private="false" />
     <Reference Include="Colors" HintPath="$(GameRoot)/Beat Saber_Data/Managed/Colors.dll" Private="false" />

@@ -36,6 +36,54 @@
       "characteristic": "Standard",
       "difficulty": "Hard",
       "instructions": "Новая диагностика регистрации Chroma/Heck. Включить Diagnostic logging ДО выбора Standard / Hard, запустить с начала, дождаться 3–5 секунд музыки и выйти. No Fail допустим; без Practice и перемотки. Пауза и полное прохождение не нужны. Нужны hook.installed для DeserializeBeatmapData и deserializer.snapshot before/after: module Enabled, transformed/untransformed environment/fog counts, output registry probes с levelId influx. Это новая проверка, прежние старт/pause данные уже получены. Отсутствие snapshot не считать подтверждением корректной регистрации."
+    },
+    {
+      "id": "localization-1.40.8",
+      "gameVersion": "1.40.8",
+      "key": "10636",
+      "hash": "702C03704023DB107E6AB07CDD9B07CC5AF0B705",
+      "songName": "Small Shock",
+      "levelAuthorName": "Chief Queef",
+      "characteristic": "Standard",
+      "difficulty": "Easy",
+      "instructions": "Только Beat Saber 1.40.8. Включить Diagnostic logging. Выбрать Standard / Easy, открыть вкладку BeatInsight и подсказки статистики/истории. Без перезапуска переключить English → Русский → третий доступный язык → English. Проверить изменения текста, английский fallback, кириллицу и длинные подписи. Закрыть и заново открыть меню; если доступно динамическое включение, выключить и включить BeatInsight и повторить смену языка. Проверить отсутствие дубликатов и ошибок в журнале. Запуск карты не нужен.",
+      "state": "ready"
+    },
+    {
+      "id": "localization-1.44.1",
+      "gameVersion": "1.44.1",
+      "key": "10636",
+      "hash": "702C03704023DB107E6AB07CDD9B07CC5AF0B705",
+      "songName": "Small Shock",
+      "levelAuthorName": "Chief Queef",
+      "characteristic": "Standard",
+      "difficulty": "Easy",
+      "instructions": "Только Beat Saber 1.44.1. Включить Diagnostic logging. Выбрать Standard / Easy, открыть вкладку BeatInsight и подсказки статистики/истории. Без перезапуска переключить English → Русский → третий доступный язык → English. Проверить изменения текста, английский fallback, кириллицу и длинные подписи. Закрыть и заново открыть меню; если доступно динамическое включение, выключить и включить BeatInsight и повторить смену языка. Проверить отсутствие дубликатов и ошибок в журнале. Запуск карты не нужен.",
+      "state": "ready"
+    },
+    {
+      "id": "localization-warning-1.40.8",
+      "gameVersion": "1.40.8",
+      "key": "562b4",
+      "hash": "CEA8D63B39D82A4E912ADFAB8B0790CFE1AD6FA1",
+      "songName": "Fall Together",
+      "levelAuthorName": "Migats",
+      "characteristic": "Standard",
+      "difficulty": "Expert",
+      "state": "ready",
+      "instructions": "Только Beat Saber 1.40.8. Включить Diagnostic logging, русский язык, предупреждения, упреждение 2 с и все препятствия, отключить круги. Запустить Standard / Expert с начала на обычной скорости с No Fail. Проверить текст ПРИСЯДЬ около 0:50–0:52, затем выйти после 0:54; полное прохождение не нужно. С SiraLocalizer скопировать tests/fixtures/beatinsight-localization-override.csv в UserData/SiraLocalizer/Localizations/User нужной установки и загрузить пользовательские строки. Проверить заголовок ТЕСТ: СТАТИСТИКА КАРТЫ и повторить короткий запуск: ожидается ТЕСТ: ПРИСЯДЬ. Удалить только тестовый CSV после проверки. Сообщить, какой текст виден, и приложить журнал при ошибках."
+    },
+    {
+      "id": "localization-warning-1.44.1",
+      "gameVersion": "1.44.1",
+      "key": "562b4",
+      "hash": "CEA8D63B39D82A4E912ADFAB8B0790CFE1AD6FA1",
+      "songName": "Fall Together",
+      "levelAuthorName": "Migats",
+      "characteristic": "Standard",
+      "difficulty": "Expert",
+      "state": "ready",
+      "instructions": "Только Beat Saber 1.44.1. Включить Diagnostic logging, русский язык, предупреждения, упреждение 2 с и все препятствия, отключить круги. Запустить Standard / Expert с начала на обычной скорости с No Fail. Проверить текст ПРИСЯДЬ около 0:50–0:52, затем выйти после 0:54; полное прохождение не нужно. С SiraLocalizer скопировать tests/fixtures/beatinsight-localization-override.csv в UserData/SiraLocalizer/Localizations/User нужной установки и загрузить пользовательские строки. Проверить заголовок ТЕСТ: СТАТИСТИКА КАРТЫ и повторить короткий запуск: ожидается ТЕСТ: ПРИСЯДЬ. Удалить только тестовый CSV после проверки. Сообщить, какой текст виден, и приложить журнал при ошибках."
     }
   ]
 }
