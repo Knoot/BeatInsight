@@ -24,6 +24,7 @@ internal static class MenuSettings
         try
         {
             if(ReferenceEquals(owner,settings))return;
+            MenuLocalization.EnsureRegistered();
             Remove();settings.AddTab(TabName,"BeatInsight.Mod.Settings.bsml",Plugin.Config);owner=settings;
             Plugin.Log.Debug("Gameplay setup settings tab registered.");
         }

@@ -47,11 +47,13 @@ public sealed class MenuUI:MonoBehaviour
     internal static void Enable(){MenuAnalysis.Changed-=Changed;MenuAnalysis.Changed+=Changed;}
     internal static void Disable()
     {MenuAnalysis.Changed-=Changed;try{Hide();}finally{MenuIconTexture.Clear();}}
+    internal static void RefreshLocalization()=>Changed(MenuAnalysis.Current);
     static void Changed(SelectionState<MenuSelection,SelectedMapAnalysis> state)
     {if(current!=null)current.Render(state);}
 
     internal static void Activate(StandardLevelDetailViewController owner)
     {
+        MenuLocalization.EnsureRegistered();
         Hide();
         var go=new GameObject("BeatInsight.Menu",typeof(RectTransform));
         try
@@ -351,14 +353,14 @@ public sealed class MenuUI:MonoBehaviour
     void Render(SelectionState<MenuSelection,SelectedMapAnalysis> state)
     {
         data=new MenuRenderData();
-        string unavailable=AnalysisAvailabilityHints.Selection(state.Status,state.Message);
+        string unavailable=AnalysisAvailabilityHints.Selection(state.Status,state.Message,MenuLocalization.Text);
         string[] descriptions={
-            "Average swings per second (left/right)\nOnly seconds containing swings are included.",
-            "Peak swings per second (left/right)",
-            "Median swings per second (left/right)\nThe middle of the sorted non-empty second bins; for an even count, the mean of the two middle values.",
-            "First note (left hand)\nArrow or dot, including physical tilt. Dotted face: tilt is unknown.\nSideways and upward arrows flash.",
-            "First note (right hand)\nArrow or dot, including physical tilt. Dotted face: tilt is unknown.\nSideways and upward arrows flash.",
-            "Squat count", "Object density over song time", "Yellow crosses: imported death records", "Red crosses: BeatInsight death records"};
+            MenuLocalization.Text("BEATINSIGHT_AVG_HINT")+ "\n" +MenuLocalization.Text("BEATINSIGHT_ACTIVE_SECONDS"),
+            MenuLocalization.Text("BEATINSIGHT_PEAK_HINT"),
+            MenuLocalization.Text("BEATINSIGHT_MEDIAN_HINT")+ "\n" +MenuLocalization.Text("BEATINSIGHT_MEDIAN_METHOD"),
+            MenuLocalization.Text("BEATINSIGHT_FIRST_LEFT")+ "\n" +MenuLocalization.Text("BEATINSIGHT_NOTE_GLYPH")+ "\n" +MenuLocalization.Text("BEATINSIGHT_NOTE_FLASH"),
+            MenuLocalization.Text("BEATINSIGHT_FIRST_RIGHT")+ "\n" +MenuLocalization.Text("BEATINSIGHT_NOTE_GLYPH")+ "\n" +MenuLocalization.Text("BEATINSIGHT_NOTE_FLASH"),
+            MenuLocalization.Text("BEATINSIGHT_SQUATS"), MenuLocalization.Text("BEATINSIGHT_DENSITY_HINT"), MenuLocalization.Text("BEATINSIGHT_IMPORTED_HINT"), MenuLocalization.Text("BEATINSIGHT_OWN_HINT")};
         for(int i=0;i<hints.Count;i++)hints[i].text=descriptions[i]+"\n"+unavailable;
         if(state.Status==SelectionStatus.Ready&&state.Result!=null)
         {
@@ -366,15 +368,15 @@ public sealed class MenuUI:MonoBehaviour
             var result=state.Result;
             var scheme=Palette();
             var neutral=new DrawColor(.5f,.5f,.5f);
-            data=SelectedMapPresentation.Create(result,scheme==null?neutral:ColorValue(scheme.saberAColor),scheme==null?neutral:ColorValue(scheme.saberBColor));
+            data=SelectedMapPresentation.Create(result,scheme==null?neutral:ColorValue(scheme.saberAColor),scheme==null?neutral:ColorValue(scheme.saberBColor),MenuLocalization.Text);
             for(int i=0;i<hints.Count;i++)hints[i].text=descriptions[i];
             int seconds=Mathf.Max(0,(int)result.Duration);
-            hints[6].text+="\nSong time: 0:00 – "+(seconds/60)+":"+(seconds%60).ToString("00",CultureInfo.InvariantCulture);
-            if(result.SquatError!=null)hints[5].text+="\n"+AnalysisAvailabilityHints.Unavailable("Squat count unavailable.",result.SquatError);
+            hints[6].text+= "\n"+MenuLocalization.Text("BEATINSIGHT_SONG_TIME")+" 0:00 – "+(seconds/60)+":"+(seconds%60).ToString("00",CultureInfo.InvariantCulture);
+            if(result.SquatError!=null)hints[5].text+="\n"+AnalysisAvailabilityHints.Unavailable(MenuLocalization.Text("BEATINSIGHT_SQUATS_UNAVAILABLE"),result.SquatError,MenuLocalization.Text);
             if(result.NoteError!=null)
             {
-                for(int i=0;i<5;i++)hints[i].text+="\n"+AnalysisAvailabilityHints.Unavailable("Note analysis unavailable.",result.NoteError);
-                hints[6].text+=result.IndependentDensity?"\nNominal object density; note geometry is not verified.":"\n"+AnalysisAvailabilityHints.Unavailable("Density unavailable.",result.DensityError??result.NoteError);
+                for(int i=0;i<5;i++)hints[i].text+="\n"+AnalysisAvailabilityHints.Unavailable(MenuLocalization.Text("BEATINSIGHT_NOTES_UNAVAILABLE"),result.NoteError,MenuLocalization.Text);
+                hints[6].text+=result.IndependentDensity?"\n"+MenuLocalization.Text("BEATINSIGHT_NOMINAL_DENSITY"):"\n"+AnalysisAvailabilityHints.Unavailable(MenuLocalization.Text("BEATINSIGHT_DENSITY_UNAVAILABLE"),result.DensityError??result.NoteError,MenuLocalization.Text);
             }
             if(data.ImportedHistory!=null)hints[7].text=data.ImportedHistory.Tooltip;
             if(data.OwnHistory!=null)hints[8].text=data.OwnHistory.Tooltip;

@@ -74,6 +74,7 @@ try {
         $methods=@($entry[0].Methods|Where-Object {@($_.CustomAttributes|Where-Object {$_.AttributeType.FullName -eq $attribute}).Count})
         if($methods.Count -ne 1){throw "Missing or ambiguous BSIPA lifecycle attribute: $attribute"}
     }
+    $polyglot=[Mono.Cecil.ModuleDefinition]::ReadModule((Join-Path $GameRoot 'Beat Saber_Data/Managed/BGLib.Polyglot.dll'));$modules.Add($polyglot)
     $patches=[Collections.Generic.List[object]]::new()
     foreach($type in $plugin.Types){
         foreach($attribute in $type.CustomAttributes|Where-Object {$_.AttributeType.FullName -eq 'HarmonyLib.HarmonyPatch'}){
@@ -85,6 +86,7 @@ try {
             }
             $targetType=if($targetTypeName -in @('PlayerData','ColorSchemesSettings','OverrideEnvironmentSettings')){$dataModels.Types|Where-Object FullName -eq $targetTypeName}
                 elseif($targetTypeName -eq 'BeatSaberMarkupLanguage.GameplaySetup.GameplaySetup'){$bsml.Types|Where-Object FullName -eq $targetTypeName}
+                elseif($targetTypeName.StartsWith('BGLib.Polyglot.')){$polyglot.Types|Where-Object FullName -eq $targetTypeName}
                 else{$main.Types|Where-Object FullName -eq $targetTypeName}
             $targets=@($targetType.Methods|Where-Object Name -eq $targetName)
             if($targets.Count -ne 1){throw "Missing or ambiguous Harmony target: $targetTypeName::$targetName"}
@@ -106,7 +108,7 @@ try {
             $patches.Add(@{type=$targetTypeName;method=$targetName})
         }
     }
-    $expectedPatches=if($gameVersion -eq '1.44.1'){26}else{18}
+    $expectedPatches=if($gameVersion -eq '1.44.1'){28}else{20}
     if($patches.Count -ne $expectedPatches){throw "Expected $expectedPatches gameplay/menu/settings/squat patches for $gameVersion."}
     if($gameVersion -eq '1.44.1'){
         foreach($contract in @(
